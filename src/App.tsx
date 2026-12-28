@@ -1,0 +1,801 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, History, Loader2, Search, Sparkles } from 'lucide-react';
+import { ALL_GENRES, CATALOG } from './data/catalog';
+import { enrichTmdbItemsWithDetails, fetchTmdbCatalogPage } from './utils/tmdb';
+import { fetchAniListCatalogPage } from './utils/anilist';
+import { isMatureItem, mergeCatalogItems } from './utils/catalog';
+import type { MediaItem, UserAccount, UserSettings, WatchHistoryEntry } from './types';
+import {
+  DEFAULT_SETTINGS,
+  getActiveSession,
+  getSettings,
+  getWatchHistory,
+  getWatchlist,
+  saveAccount,
+  saveSettings,
+  saveWatchHistory,
+  saveWatchlist,
+  setActiveSession,
+} from './utils/storage';
+import { filterByAgeAndMode, getRecommendedItems } from './utils/recommendations';
+import { IntroAnimation } from './components/IntroAnimation';
+import { AuthGate } from './components/AuthGate';
+import { Navbar, type NavTab } from './components/Navbar';
+import { HeroBanner } from './components/HeroBanner';
+import { Top10Row } from './components/Top10Row';
+import { MediaRow } from './components/MediaRow';
+import { PosterArt } from './components/PosterArt';
+import { AnimeHub } from './components/AnimeHub';
+import { AdultHub } from './components/AdultHub';
+import { AdultGateModal } from './components/AdultGateModal';
+import { DetailModal } from './components/DetailModal';
+import { SettingsModal } from './components/SettingsModal';
+import { LegalModal } from './components/LegalModal';
+
+export default function App() {
+  const [showIntro, setShowIntro] = useState(true);
+  const [user, setUser] = useState<UserAccount | null>(() => getActiveSession());
+  const [settings, setSettings] = useState<UserSettings>(() => {
+    const u = getActiveSession();
+    return u ? getSettings(u.id) : DEFAULT_SETTINGS;
+  });
+  const [history, setHistory] = useState<WatchHistoryEntry[]>(() => {
+    const u = getActiveSession();
+    return u ? getWatchHistory(u.id) : [];
+  });
+  const [watchlist, setWatchlist] = useState<string[]>(() => {
+    const u = getActiveSession();
+    return u ? getWatchlist(u.id) : [];
+  });
+
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [selectedGenre, setSelectedGenre] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [selectedItem, setSelectedItemState] = useState<MediaItem | null>(null);
+  const [autoPlay, setAutoPlay] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<'tos' | 'privacy'>('tos');
+  const [adultGateOpen, setAdultGateOpen] = useState(false);
+
+  // CATALOG is only an offline/demo fallback. Real metadata pages replace it
+  // as soon as either metadata service returns a successful response.
+  const [liveCatalog, setLiveCatalog] = useState<MediaItem[]>(CATALOG);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogTotalPages, setCatalogTotalPages] = useState(1);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [usingDemoCatalog, setUsingDemoCatalog] = useState(true);
+  const catalogRequestRef = useRef(0);
+  const lastCatalogQueryRef = useRef<string | null>(null);
+  const [adultMetadataItems, setAdultMetadataItems] = useState<MediaItem[]>([]);
+  const [adultMetadataPage, setAdultMetadataPage] = useState(1);
+  const [adultMetadataTotalPages, setAdultMetadataTotalPages] = useState(1);
+  const [adultMetadataLoading, setAdultMetadataLoading] = useState(false);
+  const [adultMetadataError, setAdultMetadataError] = useState<string | null>(null);
+  const adultRequestRef = useRef(0);
+
+  const loadCatalogPage = useCallback(
+    async (page: number, append: boolean, query: string) => {
+      const requestId = ++catalogRequestRef.current;
+      setCatalogLoading(true);
+      setCatalogError(null);
+      const [tmdbResult, anilistResult] = await Promise.allSettled([
+        fetchTmdbCatalogPage({ page, query }),
+        fetchAniListCatalogPage({ page, search: query }),
+      ]);
+      if (requestId !== catalogRequestRef.current) return;
+
+      const incoming: MediaItem[] = [];
+      let nextTotalPages = 1;
+      let succeeded = false;
+      if (tmdbResult.status === 'fulfilled') {
+        incoming.push(...tmdbResult.value.items);
+        nextTotalPages = Math.max(nextTotalPages, tmdbResult.value.totalPages);
+        succeeded = true;
+      }
+      if (anilistResult.status === 'fulfilled') {
+        incoming.push(...anilistResult.value.items);
+        nextTotalPages = Math.max(nextTotalPages, anilistResult.value.totalPages);
+        succeeded = true;
+      }
+
+      if (succeeded) {
+        setLiveCatalog((current) =>
+          append ? mergeCatalogItems(current, incoming) : mergeCatalogItems([], incoming)
+        );
+        setUsingDemoCatalog(false);
+      } else if (!append) {
+        if (query) {
+          setLiveCatalog([]);
+        } else {
+          setLiveCatalog((current) => (current.length > 0 ? current : CATALOG));
+          setUsingDemoCatalog(true);
+        }
+      }
+      if (succeeded) {
+        setCatalogPage(page);
+        setCatalogTotalPages((current) =>
+          append ? Math.max(current, nextTotalPages) : Math.max(1, nextTotalPages)
+        );
+      } else if (!append) {
+        setCatalogPage(1);
+        setCatalogTotalPages(1);
+      }
+      if (!succeeded) {
+        setCatalogError(
+          query
+            ? 'Metadata search is unavailable right now. Try again or clear your search.'
+            : 'Metadata services are unavailable. The offline demo catalog is still shown.'
+        );
+      } else if (tmdbResult.status === 'rejected' || anilistResult.status === 'rejected') {
+        setCatalogError('Some metadata sources could not be loaded. The available titles are shown.');
+      }
+      setCatalogLoading(false);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedQuery(searchQuery.trim()), 350);
+    return () => window.clearTimeout(timeout);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    // React StrictMode replays mount effects in development. Keep the first
+    // request alive instead of issuing the same metadata page twice.
+    if (lastCatalogQueryRef.current === debouncedQuery) return;
+    lastCatalogQueryRef.current = debouncedQuery;
+    void loadCatalogPage(1, false, debouncedQuery);
+  }, [debouncedQuery, loadCatalogPage]);
+
+  const loadMore = useCallback(() => {
+    if (catalogLoading || catalogPage >= catalogTotalPages) return;
+    void loadCatalogPage(catalogPage + 1, true, debouncedQuery);
+  }, [catalogLoading, catalogPage, catalogTotalPages, debouncedQuery, loadCatalogPage]);
+
+  const loadAdultMetadataPage = useCallback(async (page: number, append: boolean) => {
+    const requestId = ++adultRequestRef.current;
+    setAdultMetadataLoading(true);
+    setAdultMetadataError(null);
+    const [movieResult, tvResult, animeResult] = await Promise.allSettled([
+      fetchTmdbCatalogPage({ page, kind: 'movie', adultOnly: true }),
+      fetchTmdbCatalogPage({ page, kind: 'tv', adultOnly: true }),
+      fetchAniListCatalogPage({ page, adultOnly: true }),
+    ]);
+    if (requestId !== adultRequestRef.current) return;
+
+    const candidates = [
+      ...(movieResult.status === 'fulfilled' ? movieResult.value.items : []),
+      ...(tvResult.status === 'fulfilled' ? tvResult.value.items : []),
+    ];
+    let enriched: MediaItem[] = [];
+    if (candidates.length > 0) {
+      try {
+        enriched = await enrichTmdbItemsWithDetails(candidates);
+      } catch {
+        if (requestId === adultRequestRef.current) {
+          setAdultMetadataError('Some TMDB ratings could not be verified; those candidates were skipped.');
+        }
+      }
+    }
+    if (requestId !== adultRequestRef.current) return;
+
+    // Discover/tv has no certification parameters. TV candidates therefore
+    // survive only after detail verification or an explicit 18+ list flag;
+    // unknown, non-adult list results are not promoted into this section.
+    const incoming = [
+      ...enriched.filter(isMatureItem),
+      ...(animeResult.status === 'fulfilled'
+        ? animeResult.value.items.filter(isMatureItem)
+        : []),
+    ];
+    const succeeded =
+      movieResult.status === 'fulfilled' ||
+      tvResult.status === 'fulfilled' ||
+      animeResult.status === 'fulfilled';
+    // Rating checks are intentionally bounded: each adult page can require
+    // several detail requests, unlike the lightweight general catalog.
+    const nextTotalPages = Math.min(
+      5,
+      Math.max(
+        1,
+        movieResult.status === 'fulfilled' ? movieResult.value.totalPages : 1,
+        tvResult.status === 'fulfilled' ? tvResult.value.totalPages : 1,
+        animeResult.status === 'fulfilled' ? animeResult.value.totalPages : 1
+      )
+    );
+
+    if (succeeded) {
+      setAdultMetadataItems((current) =>
+        append ? mergeCatalogItems(current, incoming) : mergeCatalogItems([], incoming)
+      );
+      setAdultMetadataPage(page);
+      setAdultMetadataTotalPages((current) =>
+        append ? Math.max(current, nextTotalPages) : Math.max(1, nextTotalPages)
+      );
+      if (movieResult.status === 'rejected' || tvResult.status === 'rejected' || animeResult.status === 'rejected') {
+        setAdultMetadataError('Some adult metadata sources are unavailable; titles with verified certifications or explicit 18+ flags are shown.');
+      }
+    } else {
+      if (!append) setAdultMetadataItems([]);
+      setAdultMetadataError('Adult metadata is unavailable right now. Try loading it again.');
+    }
+    setAdultMetadataLoading(false);
+  }, []);
+
+  // Apply theme accent to document root
+  useEffect(() => {
+    if (settings.theme === 'crimson') {
+      document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', settings.theme);
+    }
+  }, [settings.theme]);
+
+  const adultUnlocked = Boolean(
+    user && user.age >= 18 && settings.adultMode && !settings.kidsMode
+  );
+
+  const handleAuthenticated = (account: UserAccount) => {
+    setUser(account);
+    const stored = getSettings(account.id);
+    const normalized = {
+      ...stored,
+      adultMode: Boolean(stored.adultMode && account.age >= 18 && !stored.kidsMode),
+    };
+    setSettings(normalized);
+    if (normalized.adultMode !== stored.adultMode) saveSettings(normalized, account.id);
+    setHistory(getWatchHistory(account.id));
+    setWatchlist(getWatchlist(account.id));
+  };
+
+  const handleLogout = () => {
+    adultRequestRef.current += 1;
+    setAdultMetadataLoading(false);
+    setAdultMetadataItems([]);
+    setActiveSession(null);
+    setUser(null);
+    setActiveTab('home');
+    setSelectedItemState(null);
+    setAutoPlay(false);
+    setAdultGateOpen(false);
+    setSettingsOpen(false);
+  };
+
+  const handleUpdateSettings = (next: UserSettings) => {
+    const normalized: UserSettings = {
+      ...next,
+      adultMode: Boolean(next.adultMode && user && user.age >= 18 && !next.kidsMode),
+    };
+    setSettings(normalized);
+    if (user) saveSettings(normalized, user.id);
+  };
+
+  const handleUpdateAge = (newAge: number) => {
+    if (!user) return;
+    const updated: UserAccount = { ...user, age: newAge };
+    saveAccount(updated);
+    setUser(updated);
+    const nextSettings: UserSettings = {
+      ...settings,
+      adultMode: Boolean(settings.adultMode && newAge >= 18 && !settings.kidsMode),
+    };
+    setSettings(nextSettings);
+    saveSettings(nextSettings, user.id);
+  };
+
+  const selectItem = (item: MediaItem | null, play = false) => {
+    if (!item) {
+      setSelectedItemState(null);
+      setAutoPlay(false);
+      return;
+    }
+    if (isMatureItem(item) && !adultUnlocked) {
+      setSelectedItemState(null);
+      setAutoPlay(false);
+      setAdultGateOpen(true);
+      return;
+    }
+    setSelectedItemState(item);
+    setAutoPlay(play);
+  };
+  const setSelectedItem = (item: MediaItem | null) => selectItem(item, false);
+
+  const requestAdultAccess = () => {
+    if (!user) return;
+    if (adultUnlocked) {
+      setAdultGateOpen(false);
+      setSettingsOpen(false);
+      setSelectedItemState(null);
+      setActiveTab('adult');
+      if (adultMetadataItems.length === 0 && !adultMetadataLoading) void loadAdultMetadataPage(1, false);
+      return;
+    }
+    setSelectedItemState(null);
+    setAutoPlay(false);
+    setAdultGateOpen(true);
+  };
+
+  const handleAdultUnlock = () => {
+    if (!user || user.age < 18 || settings.kidsMode) return;
+    handleUpdateSettings({ ...settings, adultMode: true });
+    setAdultGateOpen(false);
+    setSettingsOpen(false);
+    setActiveTab('adult');
+    void loadAdultMetadataPage(1, false);
+  };
+
+  const handleSelectTab = (tab: NavTab) => {
+    setActiveTab(tab);
+    if (tab === 'adult' && adultUnlocked && adultMetadataItems.length === 0 && !adultMetadataLoading) {
+      void loadAdultMetadataPage(1, false);
+    }
+  };
+
+  const loadAdultMore = useCallback(() => {
+    if (adultMetadataLoading) return;
+    if (adultMetadataError) {
+      void loadAdultMetadataPage(1, false);
+      return;
+    }
+    if (adultMetadataPage < adultMetadataTotalPages) {
+      void loadAdultMetadataPage(adultMetadataPage + 1, true);
+    }
+  }, [adultMetadataLoading, adultMetadataError, adultMetadataPage, adultMetadataTotalPages, loadAdultMetadataPage]);
+
+  const handleItemUpdated = (updated: MediaItem) => {
+    setLiveCatalog((current) => mergeCatalogItems(current, [updated]));
+    setSelectedItemState((current) => (current?.id === updated.id ? updated : current));
+  };
+
+  // If an age/settings change locks the currently open title, close its player
+  // and require the adult confirmation again.
+  useEffect(() => {
+    if (!selectedItem || !user) return;
+    const allowed = filterByAgeAndMode([selectedItem], user.age, settings.kidsMode, adultUnlocked).length > 0;
+    if (!allowed) {
+      setSelectedItemState(null);
+      setAutoPlay(false);
+      if (isMatureItem(selectedItem)) setAdultGateOpen(true);
+    }
+  }, [selectedItem, user, settings.kidsMode, adultUnlocked]);
+
+  const handleWatch = (item: MediaItem, episodeNumber?: number, seasonNumber?: number) => {
+    if (!user || (isMatureItem(item) && !adultUnlocked)) return;
+    const existing = history.filter((h) => h.mediaId !== item.id);
+    const prev = history.find((h) => h.mediaId === item.id);
+    const nextProgress = Math.min(98, (prev?.progress ?? 18) + 22);
+    const nextHistory: WatchHistoryEntry[] = [
+      {
+        mediaId: item.id,
+        progress: nextProgress,
+        lastWatchedAt: Date.now(),
+        episodeNumber,
+        seasonNumber,
+      },
+      ...existing,
+    ];
+    setHistory(nextHistory);
+    saveWatchHistory(nextHistory, user.id);
+  };
+
+  const handleToggleWatchlist = (id: string) => {
+    if (!user) return;
+    const next = watchlist.includes(id) ? watchlist.filter((x) => x !== id) : [...watchlist, id];
+    setWatchlist(next);
+    saveWatchlist(next, user.id);
+  };
+
+  const handleClearHistory = () => {
+    if (!user) return;
+    setHistory([]);
+    saveWatchHistory([], user.id);
+  };
+
+  const openLegal = (tab: 'tos' | 'privacy') => {
+    setLegalTab(tab);
+    setLegalOpen(true);
+  };
+
+  // Use one merged representation for both views. Otherwise a detailed mature
+  // title could remain in regular rows as an older, less-specific list entry.
+  const combinedCatalog = useMemo(
+    () => mergeCatalogItems(liveCatalog, adultMetadataItems),
+    [liveCatalog, adultMetadataItems]
+  );
+
+  // Regular rows never include mature titles, even after an adult unlock.
+  const safeCatalog = useMemo(() => {
+    if (!user) return [];
+    return filterByAgeAndMode(combinedCatalog, user.age, settings.kidsMode, false).filter(
+      (item) => !isMatureItem(item)
+    );
+  }, [user, settings.kidsMode, combinedCatalog]);
+
+  const adultCatalog = useMemo(() => {
+    if (!user || !adultUnlocked) return [];
+    return filterByAgeAndMode(combinedCatalog, user.age, false, true).filter(isMatureItem);
+  }, [user, adultUnlocked, combinedCatalog]);
+
+  const accessibleCatalog = useMemo(
+    () => [...safeCatalog, ...adultCatalog],
+    [safeCatalog, adultCatalog]
+  );
+
+  // Search & Genre filtered catalog
+  const filteredCatalog = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return safeCatalog.filter((item) => {
+      const genreOk = selectedGenre === 'All' || item.genres.includes(selectedGenre);
+      const queryOk =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.genres.some((g) => g.toLowerCase().includes(q));
+      return genreOk && queryOk;
+    });
+  }, [safeCatalog, selectedGenre, searchQuery]);
+
+  const genreOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(['All', ...ALL_GENRES, ...liveCatalog.flatMap((item) => item.genres)])
+      ),
+    [liveCatalog]
+  );
+
+  // Smart recommendations
+  const recommendations = useMemo(
+    () => getRecommendedItems(safeCatalog, history, watchlist, 10),
+    [safeCatalog, history, watchlist]
+  );
+
+  const matchScores = useMemo(() => {
+    const map: Record<string, number> = {};
+    recommendations.forEach(({ item, matchScore }) => {
+      map[item.id] = matchScore;
+    });
+    return map;
+  }, [recommendations]);
+
+  const progressMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    history.forEach((h) => {
+      map[h.mediaId] = h.progress;
+    });
+    return map;
+  }, [history]);
+
+  const continueWatchingItems = useMemo(() => {
+    const map = new Map(safeCatalog.map((i) => [i.id, i]));
+    return history.map((h) => map.get(h.mediaId)).filter((x): x is MediaItem => Boolean(x));
+  }, [safeCatalog, history]);
+
+  const heroItem = safeCatalog.find((item) => item.featured) ?? safeCatalog[0] ?? null;
+
+  if (showIntro) {
+    return (
+      <IntroAnimation
+        onComplete={() => setShowIntro(false)}
+        dolbyAtmosEnabled={settings.dolbyAtmosEnabled}
+      />
+    );
+  }
+
+  if (!user) {
+    return (
+      <>
+        <AuthGate onAuthenticated={handleAuthenticated} onOpenLegal={openLegal} />
+        <LegalModal open={legalOpen} initialTab={legalTab} onClose={() => setLegalOpen(false)} />
+      </>
+    );
+  }
+
+  const movies = filteredCatalog.filter((item) => item.type === 'movie');
+  const series = filteredCatalog.filter((item) => item.type === 'series');
+  const anime = filteredCatalog.filter((item) => item.type === 'anime');
+  const watchlistItems = safeCatalog.filter((item) => watchlist.includes(item.id));
+
+  return (
+    <div className="min-h-screen bg-[#141414] pb-20 md:pb-12 text-white">
+      <Navbar
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        user={user}
+        settings={settings}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onLogout={handleLogout}
+      />
+
+      {usingDemoCatalog && (
+        <div className="mx-auto mt-16 max-w-[1600px] px-4 pt-2 text-xs text-white/45 sm:px-10">
+          Offline demo catalog — real provider IDs are unavailable until metadata loads.
+        </div>
+      )}
+
+      {catalogError && (
+        <div className="mx-auto mt-16 flex max-w-[1600px] items-center gap-2 px-4 pt-2 text-xs text-amber-200 sm:px-10">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{catalogError}</span>
+        </div>
+      )}
+
+      {activeTab === 'anime' ? (
+        <AnimeHub animeItems={anime} onSelect={setSelectedItem} />
+      ) : activeTab === 'adult' ? (
+        <AdultHub
+          items={adultCatalog}
+          unlocked={adultUnlocked}
+          loading={adultMetadataLoading}
+          hasMore={adultMetadataPage < adultMetadataTotalPages}
+          error={adultMetadataError}
+          onUnlock={requestAdultAccess}
+          onSelect={setSelectedItem}
+          onLoadMore={loadAdultMore}
+        />
+      ) : activeTab === 'history' ? (
+        <main className="mx-auto max-w-[1440px] px-4 pt-24 pb-12 sm:px-8">
+          <div className="mb-6 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <History className="h-6 w-6" style={{ color: 'var(--accent)' }} />
+              <div>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold">Watch History</h1>
+                <p className="text-xs text-white/55">
+                  Your history powers AintFlix&apos;s smart recommendation engine
+                </p>
+              </div>
+            </div>
+            {history.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearHistory}
+                className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white/80 hover:bg-white/10"
+              >
+                Clear All
+              </button>
+            )}
+          </div>
+          {continueWatchingItems.length > 0 ? (
+            <MediaRow
+              title="Recently Watched"
+              items={continueWatchingItems}
+              progressMap={progressMap}
+              onSelect={setSelectedItem}
+            />
+          ) : (
+            <div className="rounded-3xl border border-white/10 bg-white/[0.02] p-14 text-center">
+              <Sparkles className="mx-auto h-8 w-8 text-white/30" />
+              <p className="mt-3 text-sm text-white/60">
+                No watch history yet. Play any movie, series, or anime to start building smart recommendations!
+              </p>
+            </div>
+          )}
+        </main>
+      ) : (
+        <main>
+          {activeTab === 'home' && !searchQuery && heroItem && (
+            <HeroBanner
+              item={heroItem}
+              inWatchlist={watchlist.includes(heroItem.id)}
+              dolbyAtmosEnabled={settings.dolbyAtmosEnabled}
+              onPlay={(item) => {
+                selectItem(item, true);
+                if (!isMatureItem(item) || adultUnlocked) handleWatch(item);
+              }}
+              onInfo={setSelectedItem}
+              onToggleWatchlist={handleToggleWatchlist}
+            />
+          )}
+
+          {/* Genre Filter Pills */}
+          <div
+            className={`mx-auto max-w-[1440px] px-4 sm:px-8 ${
+              activeTab === 'home' && !searchQuery ? '-mt-6 relative z-20' : 'pt-24'
+            }`}
+          >
+            {/* Mobile search */}
+            <div className="relative mb-4 sm:hidden">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search movies, series, anime..."
+                className="w-full rounded-full border border-white/10 bg-white/5 py-2 pl-9 pr-4 text-xs text-white placeholder:text-white/40 focus:outline-none"
+              />
+            </div>
+
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-2">
+              {genreOptions.map((genre) => (
+                <button
+                  type="button"
+                  key={genre}
+                  onClick={() => setSelectedGenre(genre)}
+                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    selectedGenre === genre
+                      ? 'bg-white text-black shadow'
+                      : 'border border-white/10 bg-white/5 text-white/65 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {genre}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {(activeTab === 'home' || activeTab === 'top10') && (
+            <Top10Row items={filteredCatalog} onSelect={setSelectedItem} />
+          )}
+
+          {continueWatchingItems.length > 0 && activeTab === 'home' && (
+            <MediaRow
+              title="Continue Watching"
+              subtitle="Pick up right where you left off"
+              items={continueWatchingItems}
+              progressMap={progressMap}
+              onSelect={setSelectedItem}
+            />
+          )}
+
+          {activeTab === 'home' && (
+            <MediaRow
+              title="Smart Picks For You"
+              subtitle="Weighted by your watch history, watchlist & preferred genres"
+              items={recommendations.map((result) => result.item)}
+              matchScores={matchScores}
+              onSelect={setSelectedItem}
+            />
+          )}
+
+          {(activeTab === 'home' || activeTab === 'movies') &&
+            (activeTab === 'movies' ? (
+              <section className="mx-auto max-w-[1600px] px-4 py-6 sm:px-10">
+                <h2 className="mb-4 text-xl sm:text-2xl font-bold text-white">
+                  All Movies ({movies.length} loaded)
+                </h2>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                  {movies.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      onClick={() => setSelectedItem(item)}
+                      className="group overflow-hidden rounded bg-[#181818] text-left transition hover:scale-105 hover:ring-1 hover:ring-white/40"
+                    >
+                      <PosterArt item={item} variant="poster" showTitle className="aspect-[2/3] w-full" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <MediaRow title="Featured Movies" items={movies} onSelect={setSelectedItem} />
+            ))}
+
+          {(activeTab === 'home' || activeTab === 'series') &&
+            (activeTab === 'series' ? (
+              <section className="mx-auto max-w-[1600px] px-4 py-6 sm:px-10">
+                <h2 className="mb-4 text-xl sm:text-2xl font-bold text-white">
+                  All TV Shows ({series.length} loaded)
+                </h2>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                  {series.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      onClick={() => setSelectedItem(item)}
+                      className="group overflow-hidden rounded bg-[#181818] text-left transition hover:scale-105 hover:ring-1 hover:ring-white/40"
+                    >
+                      <PosterArt item={item} variant="poster" showTitle className="aspect-[2/3] w-full" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <MediaRow title="Binge-Worthy Series" items={series} onSelect={setSelectedItem} />
+            ))}
+
+          {activeTab === 'home' && (
+            <MediaRow
+              title="Trending Anime"
+              subtitle="Popular anime and animated films from AniList and TMDB"
+              items={anime}
+              onSelect={setSelectedItem}
+            />
+          )}
+
+          {watchlistItems.length > 0 && activeTab === 'home' && (
+            <MediaRow title="My Watchlist" items={watchlistItems} onSelect={setSelectedItem} />
+          )}
+
+          {filteredCatalog.length === 0 && !catalogLoading && (
+            <div className="mx-auto mt-24 max-w-xl px-6 text-center">
+              <h2 className="text-xl font-bold text-white">No titles match this view</h2>
+              <p className="mt-2 text-sm leading-relaxed text-white/50">
+                Try another search or genre, or load more metadata pages.
+              </p>
+            </div>
+          )}
+        </main>
+      )}
+
+      {activeTab !== 'history' && activeTab !== 'adult' && catalogPage < catalogTotalPages && (
+        <div className="mx-auto max-w-[1600px] px-4 py-8 text-center sm:px-10">
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={catalogLoading}
+            className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10 disabled:opacity-50"
+          >
+            {catalogLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+            {catalogLoading ? 'Loading metadata…' : 'Load More Titles'}
+          </button>
+          <p className="mt-2 text-[11px] text-white/35">Loaded page {catalogPage}; new pages are fetched on demand.</p>
+        </div>
+      )}
+
+      {/* Footer */}
+      <footer className="mt-10 border-t border-white/5 px-4 py-8 text-center text-xs text-white/40 sm:px-8">
+        <p className="font-display text-sm font-bold text-white/75">
+          AINT<span style={{ color: 'var(--accent)' }}>FLIX</span>
+        </p>
+        <p className="mt-1">
+          Age Tier: {user.age >= 18 ? 'Adult (18+)' : user.age >= 13 ? 'Teen (13+)' : 'Kids'} · 18+:{' '}
+          {adultUnlocked ? 'Unlocked' : 'Locked'} · Dolby Atmos: {settings.dolbyAtmosEnabled ? 'Enabled' : 'Off'}
+        </p>
+        <div className="mt-3 flex items-center justify-center gap-4">
+          <button type="button" onClick={() => openLegal('tos')} className="hover:text-white underline">
+            Terms of Service
+          </button>
+          <button type="button" onClick={() => openLegal('privacy')} className="hover:text-white underline">
+            Privacy Policy
+          </button>
+          <button type="button" onClick={() => setSettingsOpen(true)} className="hover:text-white underline">
+            Settings
+          </button>
+        </div>
+      </footer>
+
+      <DetailModal
+        item={selectedItem}
+        catalog={selectedItem && isMatureItem(selectedItem) ? accessibleCatalog : safeCatalog}
+        inWatchlist={selectedItem ? watchlist.includes(selectedItem.id) : false}
+        dolbyAtmosEnabled={settings.dolbyAtmosEnabled}
+        autoPlay={autoPlay}
+        adultUnlocked={adultUnlocked}
+        adultProfile={user.age >= 18}
+        onClose={() => setSelectedItem(null)}
+        onSelect={setSelectedItem}
+        onWatch={handleWatch}
+        onToggleWatchlist={handleToggleWatchlist}
+        onItemUpdated={handleItemUpdated}
+        onRequestAdultAccess={requestAdultAccess}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        user={user}
+        settings={settings}
+        onClose={() => setSettingsOpen(false)}
+        onUpdateSettings={handleUpdateSettings}
+        onUpdateAge={handleUpdateAge}
+        onRequestAdultAccess={requestAdultAccess}
+        onClearHistory={handleClearHistory}
+        onOpenLegal={openLegal}
+      />
+
+      <AdultGateModal
+        open={adultGateOpen}
+        user={user}
+        kidsMode={settings.kidsMode}
+        onClose={() => setAdultGateOpen(false)}
+        onUnlock={handleAdultUnlock}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      <LegalModal open={legalOpen} initialTab={legalTab} onClose={() => setLegalOpen(false)} />
+    </div>
+  );
+}

@@ -231,9 +231,9 @@ export default function App() {
     }
     if (requestId !== adultRequestRef.current) return;
 
-    // An adult-oriented discovery query can still return a verified R/17 title.
-    // Keep that age-appropriate result in the regular catalog instead of
-    // discarding it; only actual 18+ restrictions belong in adultMetadataItems.
+    // Keep any verified non-18+ result returned by a provider in the regular
+    // catalog instead of discarding it; only actual 18+ restrictions belong in
+    // adultMetadataItems. Verified R/17 titles remain in the 17+ tier.
     const regularVerified = enriched.filter(
       (item) =>
         item.ratingVerified === true &&

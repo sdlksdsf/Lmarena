@@ -223,11 +223,11 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   const ratingStatusNote = showAdultFlagNote
     ? displayItem.ratingVerified === true
       ? '18+ metadata flag'
-      : '18+ metadata flag; certification unavailable'
+      : '18+ metadata flag; rating not verified'
     : displayItem.ratingVerified !== true
     ? ratingCheckPending
       ? 'details pending'
-      : 'certification unavailable'
+      : 'rating not verified'
     : '';
 
   const similar = getSimilarItems(displayItem, catalog, 4);
@@ -379,7 +379,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                       {detailsCheckPending
                         ? 'Checking rating…'
                         : playbackRatingBlocked
-                        ? 'Rating unavailable'
+                        ? 'Caution: rating unverified'
                         : playable
                         ? 'Watch Now'
                         : 'Play'}
@@ -440,7 +440,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                     <p className="mt-3 max-w-2xl text-[11px] leading-relaxed text-amber-200/75">
                       {detailsCheckPending
                         ? 'Checking the source maturity rating before enabling playback.'
-                        : 'The certification is unavailable, so playback remains disabled until the rating can be verified.'}
+                        : 'Caution: the rating is not verified. Playback remains disabled until a recognized certification is available.'}
                     </p>
                   )}
                 </div>

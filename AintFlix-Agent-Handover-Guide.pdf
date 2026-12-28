@@ -1,0 +1,127 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+3 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R] /Count 2 >>
+endobj
+4 0 obj
+<< /Length 3840 >>
+stream
+BT
+/F1 17 Tf 48 752 Td (AintFlix ? AI Agent Handover & Architecture Guide) Tj
+ET
+0.9 0.05 0.08 RG 2 w 48 742 m 564 742 l S
+BT
+/F2 9.5 Tf 1 0 0 1 48 716 Tm (Repository: sdlksdsf/Lmarena \(Branch: arena/5c570a1f-lmarena\)) Tj
+/F2 9.5 Tf 1 0 0 1 48 702 Tm (Date: December 28, 2026 | Version: 1.0.0) Tj
+/F2 9.5 Tf 1 0 0 1 48 688 Tm () Tj
+/F1 11 Tf 1 0 0 1 48 674 Tm (1. Executive Overview) Tj
+/F2 9.5 Tf 1 0 0 1 48 657 Tm (AintFlix is a modern streaming platform inspired by Netflix and Crunchyroll.) Tj
+/F2 9.5 Tf 1 0 0 1 48 643 Tm (Built with React 18, TypeScript, Vite, Tailwind CSS, Framer Motion, and Web Audio API.) Tj
+/F2 9.5 Tf 1 0 0 1 48 629 Tm (It includes a full authentication portal, CAPTCHA human verification, login rate limiting,) Tj
+/F2 9.5 Tf 1 0 0 1 48 615 Tm (smart weighted recommendations, a dedicated Anime Hub, real Dolby Atmos spatial audio,) Tj
+/F2 9.5 Tf 1 0 0 1 48 601 Tm (strict Kids Mode, password-protected age verification, and a responsive mobile UI.) Tj
+/F2 9.5 Tf 1 0 0 1 48 587 Tm () Tj
+/F1 11 Tf 1 0 0 1 48 573 Tm (2. Tech Stack & Key Dependencies) Tj
+/F2 9.5 Tf 1 0 0 1 48 556 Tm (- Frontend: React 18.3, TypeScript 5.7, Vite 6.0) Tj
+/F2 9.5 Tf 1 0 0 1 48 542 Tm (- Styling: Tailwind CSS 3.4 with dynamic CSS variable theme tokens) Tj
+/F2 9.5 Tf 1 0 0 1 48 528 Tm (- Motion: Framer Motion 11.15 \(spring modals, intro reveal, hover cards\)) Tj
+/F2 9.5 Tf 1 0 0 1 48 514 Tm (- Icons: Lucide React 0.469) Tj
+/F2 9.5 Tf 1 0 0 1 48 500 Tm (- Audio: Native Web Audio API \(DolbyAtmosEngine in src/utils/dolbyAtmos.ts\)) Tj
+/F2 9.5 Tf 1 0 0 1 48 486 Tm (- Database Schema: Supabase PostgreSQL + RLS \(supabase/schema.sql\)) Tj
+/F2 9.5 Tf 1 0 0 1 48 472 Tm (- Hosting Config: Vercel SPA rewrites + security headers \(vercel.json\)) Tj
+/F2 9.5 Tf 1 0 0 1 48 458 Tm () Tj
+/F1 11 Tf 1 0 0 1 48 444 Tm (3. Directory Structure) Tj
+/F2 9.5 Tf 1 0 0 1 48 427 Tm (src/App.tsx                        Main app shell, state wiring & tab routing) Tj
+/F2 9.5 Tf 1 0 0 1 48 413 Tm (src/index.css                      Theme CSS variables & glassmorphic utilities) Tj
+/F2 9.5 Tf 1 0 0 1 48 399 Tm (src/types/index.ts                 Core TypeScript interfaces) Tj
+/F2 9.5 Tf 1 0 0 1 48 385 Tm (src/data/catalog.ts                14 curated Movies, Series, Anime & Kids items) Tj
+/F2 9.5 Tf 1 0 0 1 48 371 Tm (src/utils/recommendations.ts       Smart affinity scorer & age/kids filter) Tj
+/F2 9.5 Tf 1 0 0 1 48 357 Tm (src/utils/dolbyAtmos.ts            Functional Web Audio API spatial audio engine) Tj
+/F2 9.5 Tf 1 0 0 1 48 343 Tm (src/utils/storage.ts               SHA-256 hashing, rate limiter & persistence) Tj
+/F2 9.5 Tf 1 0 0 1 48 329 Tm (src/components/IntroAnimation.tsx  Netflix-inspired AintFlix geometric reveal) Tj
+/F2 9.5 Tf 1 0 0 1 48 315 Tm (src/components/AuthGate.tsx        Login/Signup + CAPTCHA + honeypot + lockout) Tj
+/F2 9.5 Tf 1 0 0 1 48 301 Tm (src/components/Navbar.tsx          Desktop navbar + Mobile bottom navigation) Tj
+/F2 9.5 Tf 1 0 0 1 48 287 Tm (src/components/HeroBanner.tsx      Spotlight banner with quick actions) Tj
+/F2 9.5 Tf 1 0 0 1 48 273 Tm (src/components/Top10Row.tsx        Top 10 Most Watched ranked showcase) Tj
+/F2 9.5 Tf 1 0 0 1 48 259 Tm (src/components/MediaRow.tsx        Horizontal carousels with match % & progress) Tj
+/F2 9.5 Tf 1 0 0 1 48 245 Tm (src/components/AnimeHub.tsx        Crunchyroll-style simulcast & Sub/Dub hub) Tj
+/F2 9.5 Tf 1 0 0 1 48 231 Tm (src/components/DetailModal.tsx     Animated detail view, player & episodes) Tj
+/F2 9.5 Tf 1 0 0 1 48 217 Tm (src/components/SettingsModal.tsx   Themes, Atmos toggle, Kids Mode & Age Gate) Tj
+/F2 9.5 Tf 1 0 0 1 48 203 Tm (src/components/LegalModal.tsx      Terms of Service & Privacy Policy modal) Tj
+/F2 9.5 Tf 1 0 0 1 48 189 Tm (src/components/PosterArt.tsx       Procedural SVG/gradient artwork renderer) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 4 0 R >>
+endobj
+6 0 obj
+<< /Length 2952 >>
+stream
+BT
+/F1 17 Tf 48 752 Td (Core Systems, Security & Deployment) Tj
+ET
+0.9 0.05 0.08 RG 2 w 48 742 m 564 742 l S
+BT
+/F1 11 Tf 1 0 0 1 48 716 Tm (4. Smart Recommendation Engine \(src/utils/recommendations.ts\)) Tj
+/F2 9.5 Tf 1 0 0 1 48 699 Tm (- filterByAgeAndMode\(\): Strictly limits catalog to G/PG items when Kids Mode is ON) Tj
+/F2 9.5 Tf 1 0 0 1 48 685 Tm (  or user age < 13. Enforces minAge <= userAge for Teen \(13-17\) and Adult \(18+\) tiers.) Tj
+/F2 9.5 Tf 1 0 0 1 48 671 Tm (- getRecommendedItems\(\): Computes weighted affinity across watch history recency,) Tj
+/F2 9.5 Tf 1 0 0 1 48 657 Tm (  completion progress, genre overlap, media type, and watchlist signals.) Tj
+/F2 9.5 Tf 1 0 0 1 48 643 Tm (- getSimilarItems\(\): Powers 'More Like This' inside DetailModal.) Tj
+/F2 9.5 Tf 1 0 0 1 48 629 Tm () Tj
+/F1 11 Tf 1 0 0 1 48 615 Tm (5. Functional Dolby Atmos Engine \(src/utils/dolbyAtmos.ts\)) Tj
+/F2 9.5 Tf 1 0 0 1 48 598 Tm (- Synthesizes stereo spatial widening \(StereoPannerNode\), impulse-response room) Tj
+/F2 9.5 Tf 1 0 0 1 48 584 Tm (  reverb \(ConvolverNode\), and low-shelf LFE bass boost \(BiquadFilterNode\).) Tj
+/F2 9.5 Tf 1 0 0 1 48 570 Tm (- Toggleable in Settings with a live 'Test Sound' button.) Tj
+/F2 9.5 Tf 1 0 0 1 48 556 Tm () Tj
+/F1 11 Tf 1 0 0 1 48 542 Tm (6. Authentication, Security & Legal Compliance) Tj
+/F2 9.5 Tf 1 0 0 1 48 525 Tm (- Interactive math CAPTCHA challenge with refresh control.) Tj
+/F2 9.5 Tf 1 0 0 1 48 511 Tm (- Hidden honeypot field to block automated bot submissions.) Tj
+/F2 9.5 Tf 1 0 0 1 48 497 Tm (- Brute-force protection: 5 failed attempts trigger a 60-second lockout.) Tj
+/F2 9.5 Tf 1 0 0 1 48 483 Tm (- Password hashing via Web Crypto SHA-256.) Tj
+/F2 9.5 Tf 1 0 0 1 48 469 Tm (- Changing account age in Settings requires current password verification.) Tj
+/F2 9.5 Tf 1 0 0 1 48 455 Tm (- Login screen explicitly states Terms of Service agreement with modal links.) Tj
+/F2 9.5 Tf 1 0 0 1 48 441 Tm () Tj
+/F1 11 Tf 1 0 0 1 48 427 Tm (7. Supabase Cloud Database \(supabase/schema.sql\)) Tj
+/F2 9.5 Tf 1 0 0 1 48 410 Tm (Tables: profiles, user_settings, watch_history, watchlist, login_attempts.) Tj
+/F2 9.5 Tf 1 0 0 1 48 396 Tm (All user tables enable Row-Level Security \(RLS\) scoped to auth.uid\(\).) Tj
+/F2 9.5 Tf 1 0 0 1 48 382 Tm () Tj
+/F1 11 Tf 1 0 0 1 48 368 Tm (8. Build, Run & Deploy Commands) Tj
+/F2 9.5 Tf 1 0 0 1 48 351 Tm (npm install    # Install dependencies) Tj
+/F2 9.5 Tf 1 0 0 1 48 337 Tm (npm run dev    # Start Vite dev server on 0.0.0.0:5173) Tj
+/F2 9.5 Tf 1 0 0 1 48 323 Tm (npm run build  # Type-check \(tsc -b\) and build production bundle to dist/) Tj
+/F2 9.5 Tf 1 0 0 1 48 309 Tm (Vercel: Connect repo, build command 'npm run build', output dir 'dist'.) Tj
+/F2 9.5 Tf 1 0 0 1 48 295 Tm () Tj
+/F1 11 Tf 1 0 0 1 48 281 Tm (9. Quick Demo Credentials) Tj
+/F2 9.5 Tf 1 0 0 1 48 264 Tm (Click 'Quick Demo Access' on the Sign-In screen \(Alex Rivera, Age 24\).) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Type /Catalog /Pages 3 0 R >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000084 00000 n 
+0000000154 00000 n 
+0000000217 00000 n 
+0000004109 00000 n 
+0000004245 00000 n 
+0000007249 00000 n 
+0000007385 00000 n 
+trailer
+<< /Size 9 /Root 8 0 R >>
+startxref
+7434
+%%EOF

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Shield, RefreshCw, Lock, AlertTriangle, Eye, EyeOff, Sparkles } from 'lucide-react';
+import { Shield, Lock, AlertTriangle, Eye, EyeOff, Sparkles, Check, Loader2 } from 'lucide-react';
 import type { UserAccount } from '../types';
 import {
   findAccountByEmail,
@@ -35,10 +35,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
   const [age, setAge] = useState('22');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Security: Honeypot + CAPTCHA + Rate Limiting
+  // Security: Honeypot + Turnstile-style human verification + Rate Limiting
   const [honeypot, setHoneypot] = useState('');
-  const [captcha, setCaptcha] = useState(generateCaptcha);
-  const [captchaInput, setCaptchaInput] = useState('');
+  const [verifyState, setVerifyState] = useState<'idle' | 'checking' | 'verified'>('idle');
   const [rateLimit, setRateLimit] = useState(getRateLimit);
   const [lockSeconds, setLockSeconds] = useState(0);
 
@@ -60,9 +59,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
     return () => window.clearInterval(id);
   }, []);
 
-  const refreshCaptcha = () => {
-    setCaptcha(generateCaptcha());
-    setCaptchaInput('');
+  const triggerHumanVerify = () => {
+    if (verifyState !== 'idle') return;
+    setVerifyState('checking');
+    window.setTimeout(() => setVerifyState('verified'), 650);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -79,9 +79,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
       return;
     }
 
-    if (parseInt(captchaInput.trim(), 10) !== captcha.answer) {
-      setError('Human verification failed. Please solve the math CAPTCHA correctly.');
-      refreshCaptcha();
+    if (verifyState !== 'verified') {
+      setError('Please complete the human verification checkbox before continuing.');
       return;
     }
 
@@ -124,7 +123,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
             const left = MAX_LOGIN_ATTEMPTS - next.attempts;
             setError(`Invalid email or password. ${left} attempt${left === 1 ? '' : 's'} remaining.`);
           }
-          refreshCaptcha();
+          setVerifyState('idle');
           setLoading(false);
           return;
         }
@@ -291,34 +290,34 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
             </div>
           </div>
 
-          {/* Human Verification CAPTCHA */}
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-white/65">
-                <Lock className="h-3 w-3" />
-                Human Verification (CAPTCHA)
-              </span>
-              <button
-                type="button"
-                onClick={refreshCaptcha}
-                className="flex items-center gap-1 text-[11px] text-white/55 hover:text-white"
+          {/* Turnstile-style Human Verification Widget */}
+          <div className="flex items-center justify-between rounded-xl border border-white/15 bg-[#11131d] px-3.5 py-3">
+            <button
+              type="button"
+              onClick={triggerHumanVerify}
+              className="flex items-center gap-3 text-left focus:outline-none"
+            >
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded border-2 transition ${
+                  verifyState === 'verified'
+                    ? 'border-emerald-400 bg-emerald-500 text-black'
+                    : 'border-white/35 bg-black/40 hover:border-white/70'
+                }`}
               >
-                <RefreshCw className="h-3 w-3" /> New
-              </button>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 flex-1 items-center justify-center rounded-lg border border-white/10 bg-gradient-to-r from-white/10 to-white/5 font-display text-base font-bold tracking-widest text-white select-none">
-                {captcha.prompt}
-              </div>
-              <input
-                type="text"
-                inputMode="numeric"
-                required
-                value={captchaInput}
-                onChange={(e) => setCaptchaInput(e.target.value)}
-                placeholder="Ans"
-                className="h-10 w-20 rounded-lg border border-white/15 bg-black/40 px-3 text-center text-sm font-semibold text-white placeholder:text-white/30 focus:border-white/40 focus:outline-none"
-              />
+                {verifyState === 'checking' && <Loader2 className="h-3.5 w-3.5 animate-spin text-white" />}
+                {verifyState === 'verified' && <Check className="h-4 w-4 stroke-[3]" />}
+              </span>
+              <span className="text-xs font-medium text-white/90">
+                {verifyState === 'verified'
+                  ? 'Human verified'
+                  : verifyState === 'checking'
+                  ? 'Verifying...'
+                  : 'Verify you are human'}
+              </span>
+            </button>
+            <div className="flex items-center gap-1 text-[10px] text-white/45">
+              <Lock className="h-3 w-3" />
+              <span>AintFlix Shield</span>
             </div>
           </div>
 

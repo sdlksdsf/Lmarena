@@ -180,7 +180,6 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                         onClick={() => {
                           setSelectedEp(ep.number);
                           setIsPlaying(true);
-                          dolbyAtmosEngine.playTestChord(dolbyAtmosEnabled);
                           onWatch(item, ep.number);
                         }}
                         className={`flex w-full items-center justify-between gap-4 rounded-xl border p-3.5 text-left transition ${

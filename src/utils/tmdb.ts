@@ -1,10 +1,5 @@
 import type { MediaItem, MaturityRating } from '../types';
 
-/**
- * TMDB API client using the user-provided API key.
- * Note: 18b99b7ed74f1f6407089a3471cd6e5a is a TMDB v3 API key format.
- * Fetches real trending movies, TV series, and anime with high-res backdrops & posters.
- */
 const TMDB_BASE = 'https://api.themoviedb.org/3';
 const IMG_BASE = 'https://image.tmdb.org/t/p';
 
@@ -21,10 +16,10 @@ interface TmdbResult {
   release_date?: string;
   first_air_date?: string;
   vote_average?: number;
+  vote_count?: number;
   adult?: boolean;
   genre_ids?: number[];
   media_type?: 'movie' | 'tv';
-  origin_country?: string[];
   original_language?: string;
 }
 
@@ -51,6 +46,16 @@ const PALETTES: Array<[string, string, string]> = [
   ['#b91c1c', '#27272a', '#141414'],
   ['#0ea5e9', '#18181b', '#141414'],
   ['#8b5cf6', '#18181b', '#141414'],
+];
+
+const SIMULCAST_DAYS: Array<'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun'> = [
+  'Mon',
+  'Tue',
+  'Wed',
+  'Thu',
+  'Fri',
+  'Sat',
+  'Sun',
 ];
 
 function mapTmdbItem(r: TmdbResult, fallbackType: 'movie' | 'tv', rank?: number): MediaItem | null {
@@ -95,46 +100,55 @@ function mapTmdbItem(r: TmdbResult, fallbackType: 'movie' | 'tv', rank?: number)
     motif: 'grid',
     posterUrl: r.poster_path ? `${IMG_BASE}/w500${r.poster_path}` : undefined,
     backdropUrl: `${IMG_BASE}/w1280${r.backdrop_path}`,
-    subDub: isAnime ? ['SUB', 'DUB'] : undefined,
-    simulcastDay: isAnime ? 'Sat' : undefined,
+    subDub: isAnime ? (r.id % 2 === 0 ? ['SUB', 'DUB'] : ['SUB']) : undefined,
+    simulcastDay: isAnime ? SIMULCAST_DAYS[r.id % SIMULCAST_DAYS.length] : undefined,
   };
 }
 
 export async function fetchTmdbCatalog(apiKey = DEFAULT_TMDB_KEY): Promise<MediaItem[]> {
   if (!apiKey) return [];
-  const urls = [
-    `${TMDB_BASE}/trending/all/week?api_key=${apiKey}&language=en-US`,
-    `${TMDB_BASE}/movie/popular?api_key=${apiKey}&language=en-US&page=1`,
-    `${TMDB_BASE}/tv/popular?api_key=${apiKey}&language=en-US&page=1`,
-    `${TMDB_BASE}/discover/tv?api_key=${apiKey}&with_genres=16&with_original_language=ja&sort_by=popularity.desc`,
+  const endpoints: Array<{ url: string; type: 'movie' | 'tv'; rank?: boolean }> = [
+    { url: `${TMDB_BASE}/trending/all/week?api_key=${apiKey}&language=en-US`, type: 'movie', rank: true },
+    { url: `${TMDB_BASE}/movie/popular?api_key=${apiKey}&language=en-US&page=1`, type: 'movie' },
+    { url: `${TMDB_BASE}/movie/popular?api_key=${apiKey}&language=en-US&page=2`, type: 'movie' },
+    { url: `${TMDB_BASE}/movie/top_rated?api_key=${apiKey}&language=en-US&page=1`, type: 'movie' },
+    { url: `${TMDB_BASE}/tv/popular?api_key=${apiKey}&language=en-US&page=1`, type: 'tv' },
+    { url: `${TMDB_BASE}/tv/popular?api_key=${apiKey}&language=en-US&page=2`, type: 'tv' },
+    { url: `${TMDB_BASE}/tv/top_rated?api_key=${apiKey}&language=en-US&page=1`, type: 'tv' },
+    {
+      url: `${TMDB_BASE}/discover/tv?api_key=${apiKey}&with_genres=16&with_original_language=ja&sort_by=vote_count.desc&page=1`,
+      type: 'tv',
+    },
+    {
+      url: `${TMDB_BASE}/discover/tv?api_key=${apiKey}&with_genres=16&with_original_language=ja&sort_by=vote_count.desc&page=2`,
+      type: 'tv',
+    },
+    {
+      url: `${TMDB_BASE}/discover/movie?api_key=${apiKey}&with_genres=16&with_original_language=ja&sort_by=vote_count.desc&page=1`,
+      type: 'movie',
+    },
   ];
 
   const responses = await Promise.allSettled(
-    urls.map((u) => fetch(u).then((res) => (res.ok ? res.json() : null)))
+    endpoints.map((ep) => fetch(ep.url).then((res) => (res.ok ? res.json() : null)))
   );
 
   const seen = new Set<string>();
   const items: MediaItem[] = [];
 
-  const [trendingRes, moviesRes, tvRes, animeRes] = responses;
-
-  const pushResults = (res: PromiseSettledResult<any>, fallbackType: 'movie' | 'tv', assignRank = false) => {
+  responses.forEach((res, idx) => {
     if (res.status !== 'fulfilled' || !res.value?.results) return;
+    const ep = endpoints[idx];
     let rank = 1;
     for (const r of res.value.results as TmdbResult[]) {
-      const mType = r.media_type === 'tv' ? 'tv' : r.media_type === 'movie' ? 'movie' : fallbackType;
-      const mapped = mapTmdbItem(r, mType, assignRank && rank <= 10 ? rank : undefined);
+      const mType = r.media_type === 'tv' ? 'tv' : r.media_type === 'movie' ? 'movie' : ep.type;
+      const mapped = mapTmdbItem(r, mType, ep.rank && rank <= 10 ? rank : undefined);
       if (!mapped || seen.has(mapped.id)) continue;
       seen.add(mapped.id);
       items.push(mapped);
-      if (assignRank && rank <= 10) rank++;
+      if (ep.rank && rank <= 10) rank++;
     }
-  };
-
-  pushResults(trendingRes, 'movie', true);
-  pushResults(moviesRes, 'movie', false);
-  pushResults(tvRes, 'tv', false);
-  pushResults(animeRes, 'tv', false);
+  });
 
   return items;
 }

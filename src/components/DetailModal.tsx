@@ -11,9 +11,11 @@ import {
   type TmdbEpisode,
 } from '../utils/tmdb';
 import {
-  buildBingeEmbedUrl,
+  buildPlayerUrl,
   canPlayItem,
+  canPlayWithProvider,
   getProviderMediaType,
+  type PlayerProvider,
 } from '../utils/player';
 
 interface DetailModalProps {
@@ -49,6 +51,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   const [selectedEp, setSelectedEp] = useState(1);
   const [selectedSeason, setSelectedSeason] = useState(1);
   const [audioMode, setAudioMode] = useState<'SUB' | 'DUB'>('SUB');
+  const [provider, setProvider] = useState<PlayerProvider>('bingeapi');
   const [details, setDetails] = useState<TmdbDetails | null>(null);
   const [seasonEpisodes, setSeasonEpisodes] = useState<TmdbEpisode[]>([]);
   const [episodesLoading, setEpisodesLoading] = useState(false);
@@ -57,6 +60,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
     setIsPlaying(false);
     setSelectedEp(1);
     setSelectedSeason(1);
+    setProvider('bingeapi');
     setDetails(null);
     setSeasonEpisodes([]);
     if (!item) return;
@@ -105,15 +109,28 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   const displayOverview = details?.overview ?? item.description;
   const displayDuration = details?.runtime ?? item.duration;
   const displayGenres = details?.genres?.length ? details.genres : item.genres;
-  const playable = canPlayItem(item);
-  const playerUrl = isPlaying
-    ? buildBingeEmbedUrl(item, { season: selectedSeason, episode: selectedEp })
-    : null;
+  const availableProviders = (['bingeapi', 'vidlink'] as const).filter((source) =>
+    canPlayWithProvider(item, source)
+  );
+  const activeProvider = availableProviders.includes(provider)
+    ? provider
+    : availableProviders[0];
+  const playable = availableProviders.length > 0;
+  const playerUrl =
+    isPlaying && activeProvider
+      ? buildPlayerUrl(item, {
+          season: selectedSeason,
+          episode: selectedEp,
+          provider: activeProvider,
+          audioMode,
+        })
+      : null;
   const displayEpisodes: DisplayEpisode[] =
     item.episodes && item.episodes.length > 0 ? item.episodes : seasonEpisodes;
   const isTv = getProviderMediaType(item) === 'tv';
 
   const handlePlay = () => {
+    if (activeProvider && activeProvider !== provider) setProvider(activeProvider);
     setIsPlaying(true);
     if (playable && !isTv) {
       onWatch(item, undefined, undefined);
@@ -123,6 +140,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   };
 
   const handleEpisodeSelect = (episodeNumber: number) => {
+    if (activeProvider && activeProvider !== provider) setProvider(activeProvider);
     setSelectedEp(episodeNumber);
     setIsPlaying(true);
     if (playable) onWatch(item, episodeNumber, selectedSeason);
@@ -180,8 +198,8 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                     Full playback is not available for this title
                   </p>
                   <p className="mt-2 max-w-md text-xs leading-relaxed text-white/65">
-                    This is a local demo entry without a TMDB or IMDb identifier. Real TMDB movies,
-                    series, and anime use the full embed player instead of a trailer.
+                    No playable source is available for this title with the selected provider. Local
+                    demo entries need a provider ID; real TMDB titles can use BingeAPI or VidLink.
                   </p>
                   <button
                     onClick={closePlayer}
@@ -218,6 +236,29 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                       <Play className="h-4 w-4 fill-black" />
                       {playable ? 'Watch Now' : 'Play'}
                     </button>
+                    {availableProviders.length > 1 && (
+                      <div
+                        className="flex items-center gap-1 rounded border border-white/15 bg-black/40 p-1"
+                        aria-label="Playback source"
+                      >
+                        <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wide text-white/45">
+                          Source
+                        </span>
+                        {availableProviders.map((source) => (
+                          <button
+                            key={source}
+                            onClick={() => setProvider(source)}
+                            className={`rounded px-2.5 py-1 text-[11px] font-bold transition ${
+                              activeProvider === source
+                                ? 'bg-[#ec4899] text-black'
+                                : 'text-white/65 hover:bg-white/10 hover:text-white'
+                            }`}
+                          >
+                            {source === 'bingeapi' ? 'BingeAPI' : 'VidLink'}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <button
                       onClick={() => onToggleWatchlist(item.id)}
                       className="inline-flex items-center gap-2 rounded border border-white/30 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"

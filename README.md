@@ -62,10 +62,11 @@ The detail modal uses the BingeAPI iframe player for real catalog titles instead
 - Movies: `https://bingeapi.st/embed/movie/{tmdbId}`
 - TV series and anime series: `https://bingeapi.st/embed/tv/{tmdbId}/{season}/{episode}`
 - Animated movies keep the movie route, even when they appear in the Anime hub.
-- The supplied color, dark theme, and server order are included in every URL.
+- The supplied color, dark theme, and server order are included in every BingeAPI URL.
+- A source selector also offers VidLink for titles with a TMDB ID. Its dedicated anime route is used when a MAL ID is available; otherwise anime series use VidLink's TMDB TV route.
 - TMDB season details populate the episode selector; local demo entries without a provider ID show an explanatory fallback rather than a broken embed.
 
-See the [BingeAPI documentation](https://bingeapi.com/docs/) for player options. Playback availability and licensing depend on the provider and title; AintFlix does not host video files.
+See the [BingeAPI documentation](https://bingeapi.com/docs/) and [VidLink documentation](https://vidlink.pro/) for player options. Playback availability and licensing depend on the provider and title; AintFlix does not host video files.
 
 ## Security & Legal
 

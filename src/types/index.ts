@@ -43,6 +43,7 @@ export interface MediaItem {
   tmdbId?: number;
   tmdbMediaType?: 'movie' | 'tv';
   imdbId?: string;
+  malId?: number;
   // Anime-specific metadata
   simulcastDay?: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
   subDub?: ('SUB' | 'DUB')[];

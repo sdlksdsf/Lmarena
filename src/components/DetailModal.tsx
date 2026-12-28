@@ -4,7 +4,11 @@ import { X, Play, Plus, Check, Sparkles, Star, Users, Calendar } from 'lucide-re
 import type { Episode, MediaItem } from '../types';
 import { PosterArt } from './PosterArt';
 import { SafeMediaImage } from './SafeMediaImage';
-import { filterByAgeAndMode, getSimilarItems } from '../utils/recommendations';
+import {
+  canPlayWithUnverifiedRating,
+  filterByAgeAndMode,
+  getSimilarItems,
+} from '../utils/recommendations';
 import { hasExternalMetadata, isExternalRatingUnverified, isMatureItem, ratingDisplayLabel } from '../utils/catalog';
 import {
   applyTmdbDetails,
@@ -96,9 +100,11 @@ export const DetailModal: React.FC<DetailModalProps> = ({
     const startIfAllowed = (nextItem: MediaItem, recordHistory = false) => {
       if (!autoPlay || !active || !canPlayItem(nextItem)) return;
       const allowed = filterByAgeAndMode([nextItem], userAge, kidsMode, adultUnlocked).length > 0;
+      const unverifiedPlaybackAllowed =
+        !isExternalRatingUnverified(nextItem) || canPlayWithUnverifiedRating(userAge, kidsMode);
       if (
         allowed &&
-        !isExternalRatingUnverified(nextItem) &&
+        unverifiedPlaybackAllowed &&
         (!isMatureItem(nextItem) || adultUnlocked)
       ) {
         setIsPlaying(true);
@@ -208,14 +214,14 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   const hasExternalRatingSource = hasExternalMetadata(displayItem);
   const detailsCheckPending =
     hasExternalRatingSource && (detailsLoading || detailsCheckedItemId !== item.id);
-  const ratingCheckPending = detailsCheckPending && isExternalRatingUnverified(displayItem);
-  const ratingUnknown =
-    hasExternalRatingSource &&
-    isExternalRatingUnverified(displayItem) &&
-    !detailsCheckPending;
-  // Unknown ratings are not an adult-profile bypass. Playback stays disabled
-  // until a recognized certification is available for every profile.
-  const playbackRatingBlocked = ratingUnknown;
+  const unverifiedRating = isExternalRatingUnverified(displayItem);
+  const ratingCheckPending = detailsCheckPending && unverifiedRating;
+  const ratingUnknown = hasExternalRatingSource && unverifiedRating && !detailsCheckPending;
+  const adultUnverifiedPlayback =
+    unverifiedRating && canPlayWithUnverifiedRating(userAge, kidsMode);
+  // Unknown ratings remain visible with a caution label. Only eligible adult
+  // profiles can play them; under-18 and Kids Mode views stay restricted.
+  const playbackRatingBlocked = ratingUnknown && !adultUnverifiedPlayback;
   const certifiedMatureRating =
     displayItem.ratingVerified === true &&
     (displayItem.rating === 'NC-17' || displayItem.rating === 'TV-MA');
@@ -436,11 +442,13 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                       </div>
                     )}
                   </div>
-                  {(detailsCheckPending || playbackRatingBlocked) && (
+                  {(detailsCheckPending || ratingUnknown) && (
                     <p className="mt-3 max-w-2xl text-[11px] leading-relaxed text-amber-200/75">
                       {detailsCheckPending
                         ? 'Checking the source maturity rating before enabling playback.'
-                        : 'Caution: the rating is not verified. Playback remains disabled until a recognized certification is available.'}
+                        : playbackRatingBlocked
+                        ? 'Caution: the rating is not verified. Playback remains disabled for this profile.'
+                        : 'Caution: the rating is not verified. Playback is available for eligible adult profiles; provider availability varies.'}
                     </p>
                   )}
                 </div>

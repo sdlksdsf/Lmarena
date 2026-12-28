@@ -613,8 +613,8 @@ export function applyTmdbDetails(item: MediaItem, details: TmdbDetails): MediaIt
 }
 
 /**
- * Rating-check a small candidate page with bounded concurrency. This is used
- * only for the adult browser; normal catalog pages remain lightweight.
+ * Rating-check a bounded candidate page with bounded concurrency. Failed or
+ * unavailable detail checks leave the conservative unknown rating intact.
  */
 export async function enrichTmdbItemsWithDetails(
   items: MediaItem[],

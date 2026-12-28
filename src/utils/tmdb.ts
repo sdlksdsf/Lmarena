@@ -152,3 +152,68 @@ export async function fetchTmdbCatalog(apiKey = DEFAULT_TMDB_KEY): Promise<Media
 
   return items;
 }
+
+export interface CastMember {
+  id: number;
+  name: string;
+  character: string;
+  profileUrl?: string;
+}
+
+export interface TmdbDetails {
+  overview?: string;
+  runtime?: string;
+  voteAverage?: number;
+  voteCount?: number;
+  cast: CastMember[];
+  trailerKey?: string;
+  genres?: string[];
+}
+
+export async function fetchTmdbDetails(
+  item: { id: string; type: 'movie' | 'series' | 'anime' },
+  apiKey = DEFAULT_TMDB_KEY
+): Promise<TmdbDetails | null> {
+  if (!apiKey || !item.id.startsWith('tmdb_')) return null;
+  const numericId = item.id.replace('tmdb_', '');
+  const endpointType = item.type === 'movie' ? 'movie' : 'tv';
+
+  try {
+    const res = await fetch(
+      `${TMDB_BASE}/${endpointType}/${numericId}?api_key=${apiKey}&language=en-US&append_to_response=credits,videos`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+
+    const cast: CastMember[] = (data.credits?.cast ?? []).slice(0, 8).map((c: any) => ({
+      id: c.id,
+      name: c.name,
+      character: c.character || 'Cast',
+      profileUrl: c.profile_path ? `${IMG_BASE}/w185${c.profile_path}` : undefined,
+    }));
+
+    const videos: any[] = data.videos?.results ?? [];
+    const trailer =
+      videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer' && v.official) ||
+      videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer') ||
+      videos.find((v) => v.site === 'YouTube');
+
+    const runtime = data.runtime
+      ? `${Math.floor(data.runtime / 60)}h ${data.runtime % 60}m`
+      : data.number_of_seasons
+      ? `${data.number_of_seasons} Season${data.number_of_seasons === 1 ? '' : 's'}`
+      : undefined;
+
+    return {
+      overview: data.overview || undefined,
+      runtime,
+      voteAverage: typeof data.vote_average === 'number' ? Number(data.vote_average.toFixed(1)) : undefined,
+      voteCount: typeof data.vote_count === 'number' ? data.vote_count : undefined,
+      cast,
+      trailerKey: trailer?.key,
+      genres: (data.genres ?? []).map((g: any) => g.name).filter(Boolean),
+    };
+  } catch {
+    return null;
+  }
+}

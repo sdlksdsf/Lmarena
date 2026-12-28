@@ -22,6 +22,7 @@ import { Navbar, type NavTab } from './components/Navbar';
 import { HeroBanner } from './components/HeroBanner';
 import { Top10Row } from './components/Top10Row';
 import { MediaRow } from './components/MediaRow';
+import { PosterArt } from './components/PosterArt';
 import { AnimeHub } from './components/AnimeHub';
 import { DetailModal } from './components/DetailModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -331,13 +332,49 @@ export default function App() {
             />
           )}
 
-          {(activeTab === 'home' || activeTab === 'movies') && (
-            <MediaRow title="Featured Movies" items={movies} onSelect={setSelectedItem} />
-          )}
+          {(activeTab === 'home' || activeTab === 'movies') &&
+            (activeTab === 'movies' ? (
+              <section className="mx-auto max-w-[1600px] px-4 py-6 sm:px-10">
+                <h2 className="mb-4 text-xl sm:text-2xl font-bold text-white">
+                  All Movies ({movies.length})
+                </h2>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                  {movies.map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() => setSelectedItem(item)}
+                      className="group overflow-hidden rounded bg-[#181818] text-left transition hover:scale-105 hover:ring-1 hover:ring-white/40"
+                    >
+                      <PosterArt item={item} variant="poster" showTitle className="aspect-[2/3] w-full" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <MediaRow title="Featured Movies" items={movies} onSelect={setSelectedItem} />
+            ))}
 
-          {(activeTab === 'home' || activeTab === 'series') && (
-            <MediaRow title="Binge-Worthy Series" items={series} onSelect={setSelectedItem} />
-          )}
+          {(activeTab === 'home' || activeTab === 'series') &&
+            (activeTab === 'series' ? (
+              <section className="mx-auto max-w-[1600px] px-4 py-6 sm:px-10">
+                <h2 className="mb-4 text-xl sm:text-2xl font-bold text-white">
+                  All TV Shows ({series.length})
+                </h2>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                  {series.map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() => setSelectedItem(item)}
+                      className="group overflow-hidden rounded bg-[#181818] text-left transition hover:scale-105 hover:ring-1 hover:ring-white/40"
+                    >
+                      <PosterArt item={item} variant="poster" showTitle className="aspect-[2/3] w-full" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <MediaRow title="Binge-Worthy Series" items={series} onSelect={setSelectedItem} />
+            ))}
 
           {activeTab === 'home' && (
             <MediaRow

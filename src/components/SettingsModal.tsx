@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Volume2, Baby, ShieldCheck, Palette, Lock, CheckCircle2, AlertTriangle } from 'lucide-react';
 import type { PersonalityMode, ThemeId, UserAccount, UserSettings } from '../types';
@@ -12,6 +12,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onUpdateSettings: (next: UserSettings) => void;
   onUpdateAge: (newAge: number) => void;
+  onRequestAdultAccess: () => void;
   onClearHistory: () => void;
   onOpenLegal: (tab: 'tos' | 'privacy') => void;
 }
@@ -38,12 +39,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onUpdateSettings,
   onUpdateAge,
+  onRequestAdultAccess,
   onClearHistory,
   onOpenLegal,
 }) => {
   const [newAge, setNewAge] = useState(String(user.age));
   const [confirmPw, setConfirmPw] = useState('');
   const [ageMsg, setAgeMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setNewAge(String(user.age));
+      setConfirmPw('');
+      setAgeMsg(null);
+    }
+  }, [open, user.id, user.age]);
 
   const handleAgeChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,7 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setConfirmPw('');
     setAgeMsg({
       type: 'ok',
-      text: `Age updated to ${parsed}. Catalog filtering updated (${parsed >= 18 ? 'Adult Unlocked' : parsed >= 13 ? 'Teen Tier' : 'Kids Only'}).`,
+      text: `Age updated to ${parsed}. Catalog filtering updated (${parsed >= 18 ? 'Adult tier; separate 18+ confirmation required' : parsed >= 13 ? 'Teen Tier' : 'Kids Only'}).`,
     });
   };
 
@@ -87,7 +97,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div>
                 <h2 className="font-display text-2xl font-bold text-white">Settings & Customization</h2>
                 <p className="text-xs text-white/55">
-                  Personalize AintFlix, Dolby Atmos audio, Kids Mode, and verified age controls
+                  Personalize AintFlix, Dolby Atmos audio, Kids Mode, and password-confirmed age controls
                 </p>
               </div>
               <button
@@ -183,7 +193,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Kids Mode (Strict Family Filter)
                     </div>
                     <p className="mt-0.5 text-xs text-white/60">
-                      Hides all TV-14, R, and TV-MA titles. Shows only G/PG kids movies, series & anime.
+                      Hides mature and unknown-rated titles. Shows only kids-safe entries with no minimum age.
                     </p>
                   </div>
                   <button
@@ -196,6 +206,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {settings.kidsMode ? 'ON' : 'OFF'}
                   </button>
                 </div>
+              </section>
+
+              {/* Explicit Mature Content Unlock */}
+              <section className="rounded-2xl border border-red-500/20 bg-red-500/[0.04] p-4 space-y-3">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <ShieldCheck className="h-4 w-4 text-red-300" />
+                  18+ Movies & Anime
+                </div>
+                <p className="text-xs leading-relaxed text-white/55">
+                  Mature titles are separate from the regular rows. Unlocking requires an adult profile,
+                  Kids Mode off, an age confirmation, and your current profile password.
+                </p>
+                <button
+                  type="button"
+                  onClick={onRequestAdultAccess}
+                  className="rounded-xl border border-red-400/30 bg-red-500/15 px-4 py-2 text-xs font-bold text-red-100 transition hover:bg-red-500/25"
+                >
+                  {settings.adultMode && user.age >= 18 && !settings.kidsMode
+                    ? 'Open 18+ Section'
+                    : 'Confirm 18+ Access'}
+                </button>
               </section>
 
               {/* Password-Protected Age Verification */}

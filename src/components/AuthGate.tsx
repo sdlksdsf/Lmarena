@@ -178,7 +178,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
               AINT<span style={{ color: 'var(--accent)' }}>FLIX</span>
             </h1>
             <p className="mt-1 text-xs text-white/55">
-              {mode === 'login' ? 'Sign in to continue watching across devices' : 'Create your age-verified streaming profile'}
+              {mode === 'login' ? 'Sign in to continue watching across devices' : 'Create your age-aware streaming profile'}
             </p>
           </div>
           <div className="flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-300">

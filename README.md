@@ -1,74 +1,72 @@
 # AintFlix 🎬✨
 
-A modern, high-craft streaming platform inspired by **Netflix** and **Crunchyroll**, built with **React 18**, **TypeScript**, **Tailwind CSS**, **Framer Motion**, and the **Web Audio API**.
+A React 18 + TypeScript streaming interface inspired by Netflix and Crunchyroll, with TMDB/AniList metadata, iframe sources, smart recommendations, and profile-based content filters.
 
-## Key Features
+## What is implemented
 
-- **Cinematic Intro Animation** — Custom geometric AintFlix ribbon reveal with optional spatial audio chime and skip control.
-- **Smart Recommendation Engine** — Weighted affinity scoring (`src/utils/recommendations.ts`) using watch history recency, completion progress, genre overlap, and watchlist signals.
-- **Crunchyroll-Inspired Anime Hub** — Dedicated seasonal simulcast view with weekly day filters (`Mon–Sun`) and `SUB` / `DUB` toggling.
-- **Top 10 Most Watched Row** — Iconic outlined gradient ranking cards.
-- **Functional Dolby Atmos Engine** — Real Web Audio API spatial audio processor (`src/utils/dolbyAtmos.ts`) with impulse-response reverb, LFE low-shelf bass boost, and stereo panning.
-- **Kids Mode & Password-Protected Age Verification** — Strict `G`/`PG` filtering when Kids Mode is active or age < 13. Changing account age in Settings requires current password confirmation.
-- **Security & Auth Gate** — Interactive math CAPTCHA, honeypot anti-bot field, SHA-256 password hashing, and brute-force lockout (5 failed attempts → 60s cooldown).
-- **Legal Compliance** — Full Terms of Service and Privacy Policy modal linked directly from the Sign-In screen.
-- **Full-Depth Customization** — 5 dynamic accent themes (`Crimson`, `Violet`, `Cyan`, `Emerald`, `Amber`) and 4 homepage personality modes.
-- **Responsive Mobile UI** — Dedicated mobile bottom navigation bar and touch-friendly carousels.
-- **Supabase Ready** — Production PostgreSQL schema with Row-Level Security policies included in `supabase/schema.sql`.
-- **Vercel Ready** — Includes `vercel.json` with SPA rewrites and security headers.
+- **On-demand paginated catalog** — TMDB movie/TV pages and AniList anime pages are fetched one page at a time. **Load More Titles** requests the next page; search also requests new metadata pages instead of pretending to have a hardcoded million-title catalog.
+- **Real metadata and artwork** — TMDB posters/backdrops, cast, ratings, season summaries, episode names, air dates, runtimes, and episode stills are used when supplied. AniList supplies anime artwork, episode counts, AniList/MAL IDs, and explicit `isAdult` flags.
+- **Accurate unknowns** — TMDB list responses commonly omit certifications, so those titles start as `NR` rather than receiving an invented rating. Opening details loads the real US certification when available. AniList `isAdult` is retained as an explicit 18+ flag, not converted into a fabricated `R`/`TV-MA` certification. Missing dates, runtimes, episode counts, schedules, track lists, and artwork are left unknown instead of fabricated.
+- **Season and episode browser** — TMDB season counts and episode metadata are loaded on demand. Season 0 specials are not offered because the documented embed routes use one-based seasons/episodes. Real episode stills appear when TMDB provides them.
+- **Anime hub** — AniList and TMDB anime/animated-film metadata, exact-title MAL/AniList mapping where possible, and next-airing information when AniList supplies it. SUB/DUB and weekly schedule filters never invent availability.
+- **Iframe playback only** — BingeAPI remains the default source, VidLink is an optional source, and VidHawk is an experimental optional anime source for entries with a real AniList or MAL ID. There is no custom direct-media/Netflix-style player and no trailer fallback.
+- **Dedicated 18+ section** — R, NC-17, TV-MA, and explicit 18+ movies and anime are excluded from regular rows. The adult section requires an adult profile, Kids Mode off, an age confirmation, and the current profile password.
+- **Existing app features** — recommendations, watch history/watchlist, themes, Dolby Atmos Web Audio processing, responsive navigation, and local demo fallback.
 
-## Project Structure
+## Important limits
+
+- A metadata page or embed-route documentation is not a guarantee that a playable stream exists. Provider availability, licensing, SUB/DUB tracks, and episode coverage depend on the third-party provider and title. VidHawk remains an experimental route option; route construction is not playback verification.
+- The supplied BingeAPI value is an embed URL, not a separate API key. The TMDB key is configured separately.
+- **The current account, age, password hash, settings, and adult unlock are browser-local.** The password gate improves the UI flow but is not a security boundary or independent age verification. Adult unlock is session-only and is requested again after reload/sign-in. Strict production enforcement requires a trusted server/backend with verified account and age state.
+- The small `CATALOG` in `src/data/catalog.ts` is an offline/demo fallback only. Its fictional/local IDs are never sent as valid provider IDs. Real metadata responses replace it.
+
+## Player routes
+
+The detail modal uses iframe embeds rather than substituting a YouTube trailer:
+
+- BingeAPI movies: `https://bingeapi.st/embed/movie/{tmdbId}`
+- BingeAPI TV/anime TV: `https://bingeapi.st/embed/tv/{tmdbId}/{season}/{episode}`
+- VidLink movies/TV: `https://vidlink.pro/movie/{tmdbId}` and `https://vidlink.pro/tv/{tmdbId}/{season}/{episode}`
+- VidLink anime with a MAL ID: `https://vidlink.pro/anime/{malId}/{episode}/{sub|dub}`
+- VidHawk anime with an AniList or MAL ID: `https://vidhawk.buzz/embed/ani/{anilistId}/{episode}/{sub|dub}` or `https://vidhawk.buzz/embed/mal/{malId}/{episode}/{sub|dub}`
+
+Animated movies keep the movie route when a TMDB ID is available. AniList-only titles do not get a fabricated TMDB ID; they can use VidLink/VidHawk only when their real MAL/AniList identifiers are present. See the [BingeAPI documentation](https://bingeapi.com/docs/), [VidLink documentation](https://vidlink.pro/), [VidHawk documentation](https://vidhawk.buzz/), and [AniList API documentation](https://docs.anilist.co/) for provider-specific behavior.
+
+## Project structure
 
 ```
 src/
 ├── components/
-│   ├── AnimeHub.tsx        # Crunchyroll-inspired simulcast hub
-│   ├── AuthGate.tsx        # Login/Signup + CAPTCHA + Rate Limiting
-│   ├── DetailModal.tsx     # Animated modal, player, episodes & recommendations
-│   ├── HeroBanner.tsx      # Cinematic hero spotlight
-│   ├── IntroAnimation.tsx  # Netflix-inspired AintFlix intro
-│   ├── LegalModal.tsx      # Terms of Service & Privacy Policy
-│   ├── MediaRow.tsx        # Horizontal carousel with match % & progress
-│   ├── Navbar.tsx          # Desktop + Mobile bottom navigation
-│   ├── PosterArt.tsx       # Bespoke procedural SVG/gradient artwork
-│   ├── SettingsModal.tsx   # Theme, Dolby Atmos, Kids Mode & Age Gate
-│   └── Top10Row.tsx        # Ranked Top 10 showcase
-├── data/catalog.ts         # Curated Movies, Series, Anime & Kids catalog
-├── types/index.ts          # Shared TypeScript interfaces
+│   ├── AdultGateModal.tsx  # Age confirmation + profile-password gate
+│   ├── AdultHub.tsx        # Dedicated 18+ movie/anime browser
+│   ├── AnimeHub.tsx        # Anime metadata, next-airing & genre browser
+│   ├── DetailModal.tsx     # iframe player, details, seasons & episode stills
+│   ├── SettingsModal.tsx   # Themes, Kids Mode, age & adult-access controls
+│   └── ...                 # Existing navigation, rows, auth & legal UI
+├── data/catalog.ts         # Small offline/demo fallback; not a provider catalog
+├── types/index.ts          # Shared media, provider, episode & profile types
 └── utils/
-    ├── dolbyAtmos.ts       # Web Audio API spatial audio engine
-    ├── player.ts           # BingeAPI movie/episode URL construction
-    ├── recommendations.ts  # Smart affinity & age-filter engine
-    ├── storage.ts          # Persistence, hashing & lockout state
-    └── tmdb.ts             # TMDB catalog, details & season metadata
-supabase/schema.sql         # PostgreSQL + RLS cloud database schema
-vercel.json                 # Vercel SPA rewrites & security headers
+    ├── anilist.ts          # Paginated AniList GraphQL metadata & exact MAL mapping
+    ├── catalog.ts          # Age classification and safe TMDB/AniList merging
+    ├── player.ts           # BingeAPI, VidLink & VidHawk iframe URL builders
+    ├── ratings.ts          # Certification provenance, adult flags & conservative rating merges
+    ├── recommendations.ts  # Recommendations and declared-age/Kids Mode filters
+    ├── storage.ts          # Browser-local profile/settings persistence
+    └── tmdb.ts             # Paginated TMDB metadata, details & season episodes
 ```
 
-## Quick Start
+## Quick start
 
 ```bash
 npm install
-npm run dev     # Starts dev server on http://localhost:5173
-npm run build   # Type-checks and builds production bundle into dist/
+npm run dev     # Vite binds to 0.0.0.0
+npm run build   # Type-check and production build into dist/
 ```
 
-Set `VITE_TMDB_API_KEY` to override the metadata key. The BingeAPI embed URL itself does not require an API key.
+Set `VITE_TMDB_API_KEY` to override the TMDB metadata key. AniList's public GraphQL endpoint does not require an API key for these read queries. The BingeAPI embed URL itself does not require an API key.
 
-## Full player
+## Security & legal
 
-The detail modal uses the BingeAPI iframe player for real catalog titles instead of substituting a YouTube trailer:
-
-- Movies: `https://bingeapi.st/embed/movie/{tmdbId}`
-- TV series and anime series: `https://bingeapi.st/embed/tv/{tmdbId}/{season}/{episode}`
-- Animated movies keep the movie route, even when they appear in the Anime hub.
-- The supplied color, dark theme, and server order are included in every BingeAPI URL.
-- A source selector also offers VidLink for titles with a TMDB ID. Its dedicated anime route is used when a MAL ID is available; otherwise anime series use VidLink's TMDB TV route.
-- TMDB season details populate the episode selector; local demo entries without a provider ID show an explanatory fallback rather than a broken embed.
-
-See the [BingeAPI documentation](https://bingeapi.com/docs/) and [VidLink documentation](https://vidlink.pro/) for player options. Playback availability and licensing depend on the provider and title; AintFlix does not host video files.
-
-## Security & Legal
-
-- All logins display: *"By logging in, you are agreeing to the Terms of Service and Privacy Policy."*
-- `vercel.json` sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, and `Permissions-Policy`.
+- The existing demo auth uses browser-local password hashing, a math human-check, honeypot, and login lockout. These are demo controls, not a substitute for server-side authentication.
+- `vercel.json` sets SPA rewrites and security headers.
+- AintFlix does not host video files. Use only content and providers you are authorized to distribute; playback availability and licensing remain with the third-party sources.

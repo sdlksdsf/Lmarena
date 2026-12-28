@@ -1,6 +1,18 @@
 export type MediaType = 'movie' | 'series' | 'anime';
 
-export type MaturityRating = 'G' | 'PG' | 'PG-13' | 'TV-14' | 'R' | 'TV-MA';
+export type MaturityRating =
+  | 'G'
+  | 'PG'
+  | 'PG-13'
+  | 'R'
+  | 'NC-17'
+  | 'TV-Y'
+  | 'TV-Y7'
+  | 'TV-G'
+  | 'TV-PG'
+  | 'TV-14'
+  | 'TV-MA'
+  | 'NR';
 
 export type ThemeId = 'crimson' | 'violet' | 'cyan' | 'emerald' | 'amber';
 
@@ -9,8 +21,10 @@ export type PersonalityMode = 'cinematic' | 'cyber' | 'minimal' | 'cozy';
 export interface Episode {
   number: number;
   title: string;
-  duration: string;
+  duration?: string;
   synopsis: string;
+  stillUrl?: string;
+  airDate?: string;
 }
 
 export interface MediaItem {
@@ -31,7 +45,7 @@ export interface MediaItem {
   isKidsSafe: boolean;
   minAge: number;
   dolbyAtmos: boolean;
-  resolution: '4K HDR' | 'Dolby Vision' | 'HD';
+  resolution: '4K HDR' | 'Dolby Vision' | 'HD' | 'Unknown';
   cast: string[];
   // Bespoke art parameters so every poster & backdrop is crisp and never breaks
   palette: [string, string, string];
@@ -42,9 +56,21 @@ export interface MediaItem {
   // provider media type separate from the display type (movie/series/anime).
   tmdbId?: number;
   tmdbMediaType?: 'movie' | 'tv';
+  // Generic provider route category. Unlike tmdbMediaType, this is also used
+  // for AniList-only entries that do not have a TMDB identifier.
+  providerMediaType?: 'movie' | 'tv';
   imdbId?: string;
   malId?: number;
-  // Anime-specific metadata
+  anilistId?: number;
+  metadataSource?: 'tmdb' | 'anilist' | 'local';
+  // Verified means a recognized certification, not merely an adult flag.
+  ratingVerified?: boolean;
+  isAdult?: boolean;
+  episodeCount?: number;
+  nextAiringAt?: number;
+  nextEpisodeNumber?: number;
+  // Anime-specific metadata. Simulcast fields are only populated when a
+  // metadata source actually supplies them; never infer them from an ID.
   simulcastDay?: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
   subDub?: ('SUB' | 'DUB')[];
   seasonLabel?: string;
@@ -63,6 +89,7 @@ export interface UserSettings {
   personality: PersonalityMode;
   dolbyAtmosEnabled: boolean;
   kidsMode: boolean;
+  adultMode: boolean;
   autoplayPreviews: boolean;
   reduceMotion: boolean;
   preferredAudio: 'English' | 'Japanese' | 'Spanish';

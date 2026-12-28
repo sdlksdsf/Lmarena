@@ -13,6 +13,26 @@ interface AnimeHubProps {
 const DAYS = ['All', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 const ANIME_GENRES = ['All', 'Action', 'Fantasy', 'Sci-Fi', 'Adventure', 'Mystery', 'Comedy', 'Drama', 'Romance'];
 
+function itemDay(item: MediaItem): (typeof DAYS)[number] | null {
+  if (item.nextAiringAt) {
+    return new Date(item.nextAiringAt * 1000).toLocaleDateString('en-US', {
+      weekday: 'short',
+    }) as (typeof DAYS)[number];
+  }
+  // Only the offline demo catalog has hand-authored schedule labels.
+  return !item.metadataSource || item.metadataSource === 'local' ? item.simulcastDay ?? null : null;
+}
+
+function nextAiringLabel(item: MediaItem): string {
+  if (item.nextAiringAt) {
+    return new Date(item.nextAiringAt * 1000).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+  }
+  return itemDay(item) ? `${itemDay(item)} · demo` : '';
+}
+
 export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
   const [selectedDay, setSelectedDay] = useState<(typeof DAYS)[number]>('All');
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
@@ -26,9 +46,12 @@ export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
   const filtered = useMemo(
     () =>
       animeItems.filter((item) => {
-        const dayOk = selectedDay === 'All' || item.simulcastDay === selectedDay;
+        const dayOk = selectedDay === 'All' || itemDay(item) === selectedDay;
         const genreOk = selectedGenre === 'All' || item.genres.includes(selectedGenre);
-        const audioOk = audioFilter === 'ALL' || (item.subDub?.includes(audioFilter) ?? false);
+        // Unknown track availability must not hide every AniList title when a
+        // viewer chooses a preference. Known track lists still filter normally.
+        const audioOk =
+          audioFilter === 'ALL' || !item.subDub || item.subDub.includes(audioFilter);
         return dayOk && genreOk && audioOk;
       }),
     [animeItems, selectedDay, selectedGenre, audioFilter]
@@ -60,15 +83,15 @@ export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
           <div className="relative z-10 mx-auto flex h-full max-w-[1600px] flex-col justify-end px-4 pb-16 sm:px-10">
             <div className="max-w-xl">
               <span className="inline-flex items-center gap-1.5 rounded bg-[#f47521] px-2.5 py-1 text-[10px] font-black uppercase tracking-widest text-black">
-                <Sparkles className="h-3 w-3" /> Crunchyroll-Style Anime Hub
+                <Sparkles className="h-3 w-3" /> Anime Hub · AniList + TMDB
               </span>
               <h1 className="mt-3 font-display text-4xl sm:text-6xl font-black text-white drop-shadow-lg">
                 {spotlight.title}
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold text-white/80">
-                <span className="text-emerald-400">★ {spotlight.score}</span>
+                <span className="text-emerald-400">{spotlight.score > 0 ? `★ ${spotlight.score}` : 'Not rated'}</span>
                 <span>·</span>
-                <span>{spotlight.year}</span>
+                <span>{spotlight.year || 'TBA'}</span>
                 <span>·</span>
                 <span>{spotlight.genres.join(' · ')}</span>
               </div>
@@ -80,7 +103,7 @@ export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
                   onClick={() => onSelect(spotlight)}
                   className="inline-flex items-center gap-2 rounded bg-[#f47521] px-6 py-2.5 text-sm font-bold text-black transition hover:brightness-110"
                 >
-                  <Play className="h-4 w-4 fill-black" /> Start Watching
+                  <Play className="h-4 w-4 fill-black" /> View Sources
                 </button>
                 <button
                   onClick={() => onSelect(spotlight)}
@@ -101,14 +124,15 @@ export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
         <MediaRow title="Fantasy & Sci-Fi Worlds" items={fantasyAnime} onSelect={onSelect} />
       </div>
 
-      {/* Interactive Simulcast & Genre Explorer */}
+          {/* Interactive Next-Airing & Genre Explorer */}
       <section className="mx-auto mt-8 max-w-[1600px] px-4 sm:px-10">
         <div className="flex flex-col gap-4 border-b border-white/10 pb-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl sm:text-2xl font-bold text-white">Browse All Anime ({filtered.length})</h2>
             <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/40 p-1">
-              <Subtitles className="ml-2 h-3.5 w-3.5 text-white/50" />
-              {(['ALL', 'SUB', 'DUB'] as const).map((f) => (
+                  <Subtitles className="ml-2 h-3.5 w-3.5 text-white/50" />
+                  <span className="mr-1 text-[10px] text-white/40">Audio preference</span>
+                  {(['ALL', 'SUB', 'DUB'] as const).map((f) => (
                 <button
                   key={f}
                   onClick={() => setAudioFilter(f)}
@@ -139,7 +163,7 @@ export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
             ))}
           </div>
 
-          {/* Weekly Release Schedule */}
+          {/* Next episode day, when supplied by AniList */}
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
             <Calendar className="mr-1 h-4 w-4 shrink-0 text-[#f47521]" />
             {DAYS.map((day) => (
@@ -183,8 +207,8 @@ export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
               <div className="p-2.5">
                 <h3 className="text-xs sm:text-sm font-bold text-white line-clamp-1">{item.title}</h3>
                 <div className="mt-1 flex items-center justify-between text-[10px] text-white/60">
-                  <span>{item.simulcastDay ? `${item.simulcastDay} · ` : ''}{item.year}</span>
-                  <span className="font-semibold text-emerald-400">★ {item.score}</span>
+                  <span>{nextAiringLabel(item) ? `${nextAiringLabel(item)} · ` : ''}{item.year || 'TBA'}</span>
+                  <span className="font-semibold text-emerald-400">{item.score > 0 ? `★ ${item.score}` : 'Not rated'}</span>
                 </div>
               </div>
             </motion.button>

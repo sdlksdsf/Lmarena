@@ -77,9 +77,11 @@ export const LegalModal: React.FC<LegalModalProps> = ({ open, initialTab = 'tos'
                   <section>
                     <h3 className="font-semibold text-white">2. Age Verification & Content Filtering</h3>
                     <p>
-                      Users must provide an accurate date of birth/age during registration. Content rated TV-MA or R is
-                      strictly restricted to verified adults (18+). Profiles with Kids Mode enabled display only
-                      family-safe catalog items. Changing your account age requires password re-verification.
+                      Users are asked to provide an accurate age during registration. Content rated TV-MA, R, NC-17,
+                      or explicitly marked 18+ is hidden unless the profile is 18+ and the separate password/age
+                      confirmation succeeds. Profiles with Kids Mode enabled display only family-safe catalog items.
+                      Changing your account age requires password confirmation. This browser-local gate is not
+                      independent identity verification; production enforcement requires a trusted backend.
                     </p>
                   </section>
                   <section>

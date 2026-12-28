@@ -1,17 +1,21 @@
 import type { MediaItem, WatchHistoryEntry } from '../types';
+import { isMatureItem } from './catalog';
 
 /**
- * Filter catalog strictly by Kids Mode and user's verified age.
+ * Filter catalog by Kids Mode and the profile's declared age.
  */
 export function filterByAgeAndMode(
   items: MediaItem[],
   userAge: number,
-  kidsMode: boolean
+  kidsMode: boolean,
+  adultMode = false
 ): MediaItem[] {
-  if (kidsMode || userAge < 13) {
-    return items.filter((item) => item.isKidsSafe && item.minAge <= Math.max(userAge, 12));
-  }
-  return items.filter((item) => item.minAge <= userAge);
+  return items.filter((item) => {
+    if (kidsMode) return item.isKidsSafe && item.minAge === 0 && !isMatureItem(item);
+    if (isMatureItem(item)) return userAge >= 18 && adultMode;
+    if (userAge < 13) return item.isKidsSafe && item.minAge <= userAge;
+    return item.minAge <= userAge;
+  });
 }
 
 /**

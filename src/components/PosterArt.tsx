@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { MediaItem } from '../types';
 
 interface PosterArtProps {
@@ -17,6 +17,10 @@ export const PosterArt: React.FC<PosterArtProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   const src = variant === 'backdrop' ? item.backdropUrl || item.posterUrl : item.posterUrl || item.backdropUrl;
   const [c1, c2, c3] = item.palette;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
 
   return (
     <div
@@ -54,11 +58,11 @@ export const PosterArt: React.FC<PosterArtProps> = ({
             {item.title}
           </h3>
           <div className="mt-1 flex items-center gap-1.5 text-[10px] font-medium text-white/75">
-            <span className="text-emerald-400">{Math.round(item.score * 10)}% Match</span>
+            <span className="text-emerald-400">{item.score > 0 ? `★ ${item.score}/10` : 'Not rated'}</span>
             <span>·</span>
             <span className="rounded border border-white/30 px-1 text-[9px]">{item.rating}</span>
             <span>·</span>
-            <span>{item.year}</span>
+            <span>{item.year || 'TBA'}</span>
           </div>
         </div>
       )}

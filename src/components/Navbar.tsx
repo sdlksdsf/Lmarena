@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Search, Settings, LogOut, X, Bell, Home, Film, Tv, Sparkles, Flame } from 'lucide-react';
+import { Search, Settings, LogOut, X, Bell, Home, Film, Tv, Sparkles, Flame, Shield } from 'lucide-react';
 import type { UserAccount, UserSettings } from '../types';
 
-export type NavTab = 'home' | 'movies' | 'series' | 'anime' | 'top10' | 'history';
+export type NavTab = 'home' | 'movies' | 'series' | 'anime' | 'adult' | 'top10' | 'history';
 
 interface NavbarProps {
   activeTab: NavTab;
@@ -20,8 +20,9 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ 
   { id: 'series', label: 'TV Shows', icon: Tv },
   { id: 'movies', label: 'Movies', icon: Film },
   { id: 'anime', label: 'Anime', icon: Sparkles },
+  { id: 'adult', label: '18+', icon: Shield },
   { id: 'top10', label: 'New & Popular', icon: Flame },
-  { id: 'history', label: 'My List', icon: Bell },
+  { id: 'history', label: 'History', icon: Bell },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -155,7 +156,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Mobile Bottom Nav */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-white/10 bg-[#121212]/95 py-2 backdrop-blur-md md:hidden">
-        {NAV_ITEMS.slice(0, 5).map(({ id, label, icon: Icon }) => {
+        {NAV_ITEMS.filter(({ id }) => id !== 'top10').map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           return (
             <button

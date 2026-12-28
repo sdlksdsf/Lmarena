@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   personality: 'cinematic',
   dolbyAtmosEnabled: true,
   kidsMode: false,
+  adultMode: false,
   autoplayPreviews: true,
   reduceMotion: false,
   preferredAudio: 'English',
@@ -106,12 +107,15 @@ export function resetRateLimit(): void {
 
 export function getSettings(userId?: string): UserSettings {
   const key = userId ? `${KEYS.settings}_${userId}` : KEYS.settings;
-  return { ...DEFAULT_SETTINGS, ...readJson<Partial<UserSettings>>(key, {}) };
+  const stored = readJson<Partial<UserSettings>>(key, {});
+  // Adult unlock is deliberately session-only. A reload/sign-in must confirm
+  // the profile password again instead of trusting a persisted boolean.
+  return { ...DEFAULT_SETTINGS, ...stored, adultMode: false };
 }
 
 export function saveSettings(settings: UserSettings, userId?: string): void {
   const key = userId ? `${KEYS.settings}_${userId}` : KEYS.settings;
-  writeJson(key, settings);
+  writeJson(key, { ...settings, adultMode: false });
 }
 
 export function getWatchHistory(userId?: string): WatchHistoryEntry[] {

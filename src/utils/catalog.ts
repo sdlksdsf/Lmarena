@@ -2,7 +2,7 @@ import type { MediaItem } from '../types';
 import { normalizeTitle } from './anilist';
 import { mergeRatingStates, ratingStateFromItem } from './ratings';
 
-export { isMatureItem } from './ratings';
+export { hasExternalMetadata, isMatureItem, isExternalRatingUnverified, ratingDisplayLabel } from './ratings';
 
 function providerType(item: MediaItem): 'movie' | 'tv' {
   const compound = /^tmdb_(?:(movie|tv|series)_)?\d+$/.exec(item.id);
@@ -54,7 +54,7 @@ export function mergeMediaItems(existing: MediaItem, incoming: MediaItem): Media
   const incomingIsExternal = incoming.metadataSource === 'tmdb' || incoming.metadataSource === 'anilist';
   const sameSourceUpdate =
     existing.metadataSource === incoming.metadataSource &&
-    ((incoming.ratingVerified && !existing.ratingVerified) ||
+    ((incoming.ratingVerified === true && existing.ratingVerified !== true) ||
       (incoming.seasons !== undefined && existing.seasons === undefined) ||
       (incoming.episodeCount !== undefined && existing.episodeCount === undefined) ||
       (Boolean(incoming.posterUrl) && !existing.posterUrl) ||

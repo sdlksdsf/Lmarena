@@ -2,13 +2,8 @@ import React from 'react';
 import { Lock, Play, ShieldCheck } from 'lucide-react';
 import type { MediaItem } from '../types';
 import { PosterArt } from './PosterArt';
-
-function adultRatingLabel(item: MediaItem): string {
-  const certifiedMature =
-    item.ratingVerified && (item.rating === 'R' || item.rating === 'NC-17' || item.rating === 'TV-MA');
-  if (item.isAdult && !certifiedMature) return `18+ flag · ${item.rating}`;
-  return item.rating;
-}
+import { PaginatedGrid } from './PaginatedGrid';
+import { ratingDisplayLabel } from '../utils/ratings';
 
 interface AdultHubProps {
   items: MediaItem[];
@@ -40,8 +35,9 @@ export const AdultHub: React.FC<AdultHubProps> = ({
         <p className="mt-6 text-xs font-black uppercase tracking-[0.25em] text-red-300">18+ Only</p>
         <h1 className="mt-2 font-display text-4xl font-black text-white sm:text-5xl">Adult Movies & Anime</h1>
         <p className="mt-4 max-w-xl text-sm leading-relaxed text-white/60">
-          R, NC-17, TV-MA, and explicitly 18+ titles are hidden from the regular catalog. Unlock this
-          section with an adult profile, age confirmation, and your AintFlix password.
+          NC-17, TV-MA, and explicitly 18+ titles are hidden from the regular catalog. Verified R-rated
+          titles are available in the 17+ tier instead. Unlock this section with an adult profile, age
+          confirmation, and your AintFlix password.
         </p>
         <button
           type="button"
@@ -76,18 +72,20 @@ export const AdultHub: React.FC<AdultHubProps> = ({
       )}
 
       {items.length > 0 ? (
-        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {items.map((item) => (
+        <PaginatedGrid
+          items={items}
+          pageSize={60}
+          className="mt-6"
+          renderItem={(item) => (
             <button
-              key={item.id}
               type="button"
               onClick={() => onSelect(item)}
-              className="group overflow-hidden rounded-xl border border-white/10 bg-[#1b1b1b] text-left transition hover:border-red-400/50 hover:ring-1 hover:ring-red-400/40"
+              className="group overflow-hidden rounded-xl border border-white/10 bg-[#1b1b1b] text-left transition hover:border-red-400/50 hover:ring-1 hover:ring-red-400/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-300"
             >
               <div className="relative aspect-[2/3] w-full">
                 <PosterArt item={item} variant="poster" className="h-full w-full" />
                 <span className="absolute left-2 top-2 rounded bg-black/80 px-2 py-1 text-[10px] font-black text-red-200">
-                  {adultRatingLabel(item)}
+                  {ratingDisplayLabel(item)}
                 </span>
               </div>
               <div className="p-3">
@@ -100,8 +98,8 @@ export const AdultHub: React.FC<AdultHubProps> = ({
                 </span>
               </div>
             </button>
-          ))}
-        </div>
+          )}
+        />
       ) : (
         <div className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-10 text-center">
           <ShieldCheck className="mx-auto h-8 w-8 text-white/25" />
@@ -111,7 +109,7 @@ export const AdultHub: React.FC<AdultHubProps> = ({
           <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-white/50">
             {loading
               ? 'Checking TMDB certifications and AniList 18+ flags before adding titles to this section.'
-              : 'TMDB list responses often omit certifications. Open a title to load its real rating, or load more pages to discover additional R/TV-MA movies and anime.'}
+              : 'TMDB list responses often omit certifications. Open a title to load its real rating, or load more pages to discover additional NC-17, TV-MA, and explicit 18+ movies and anime.'}
           </p>
           {(hasMore || error) && onLoadMore && (
             <button

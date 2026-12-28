@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Lock, ShieldAlert, X } from 'lucide-react';
 import type { UserAccount } from '../types';
 import { hashPassword } from '../utils/storage';
+import { isAdultAge } from '../utils/recommendations';
 
 interface AdultGateModalProps {
   open: boolean;
@@ -25,7 +26,7 @@ export const AdultGateModal: React.FC<AdultGateModalProps> = ({
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const blocked = user.age < 18 || kidsMode;
+  const blocked = !isAdultAge(user.age) || kidsMode;
 
   useEffect(() => {
     if (open) {
@@ -34,7 +35,7 @@ export const AdultGateModal: React.FC<AdultGateModalProps> = ({
       setError(null);
       setLoading(false);
     }
-  }, [open, user.id]);
+  }, [open, user.id, blocked]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -64,6 +65,8 @@ export const AdultGateModal: React.FC<AdultGateModalProps> = ({
       setLoading(false);
     }
   };
+
+  if (blocked) return null;
 
   return (
     <AnimatePresence>
@@ -100,12 +103,12 @@ export const AdultGateModal: React.FC<AdultGateModalProps> = ({
               18+ Adult Access
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-white/65">
-              This section contains movies and anime marked R, NC-17, TV-MA, or 18+ by metadata.
+              This section contains movies and anime marked NC-17, TV-MA, or 18+ by metadata. Verified R-rated titles are available at 17+ instead.
             </p>
 
             {blocked ? (
               <div className="mt-6 rounded-2xl border border-amber-500/20 bg-amber-500/[0.06] p-4 text-sm leading-relaxed text-amber-100">
-                Your profile is currently {user.age < 18 ? 'under 18' : 'in Kids Mode'}. Update your
+                Your profile is currently {!isAdultAge(user.age) ? 'under 18 or has an invalid declared age' : 'in Kids Mode'}. Update your
                 age with your current password and turn off Kids Mode before unlocking this section.
               </div>
             ) : (

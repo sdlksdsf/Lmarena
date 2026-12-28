@@ -1,5 +1,10 @@
 import type { MediaItem, WatchHistoryEntry } from '../types';
-import { isMatureItem } from './catalog';
+import { isExternalRatingUnverified, isMatureItem } from './ratings';
+
+/** Only a valid integer declared age of 18 or older grants adult eligibility. */
+export function isAdultAge(age: number): boolean {
+  return typeof age === 'number' && Number.isInteger(age) && age >= 18;
+}
 
 /**
  * Filter catalog by Kids Mode and the profile's declared age.
@@ -10,11 +15,27 @@ export function filterByAgeAndMode(
   kidsMode: boolean,
   adultMode = false
 ): MediaItem[] {
+  const age =
+    typeof userAge === 'number' && Number.isInteger(userAge) && userAge >= 0
+      ? userAge
+      : 0;
   return items.filter((item) => {
-    if (kidsMode) return item.isKidsSafe && item.minAge === 0 && !isMatureItem(item);
-    if (isMatureItem(item)) return userAge >= 18 && adultMode;
-    if (userAge < 13) return item.isKidsSafe && item.minAge <= userAge;
-    return item.minAge <= userAge;
+    const mature = isMatureItem(item);
+    const unverifiedExternal = isExternalRatingUnverified(item);
+    const minAge =
+      typeof item.minAge === 'number' && Number.isFinite(item.minAge) && item.minAge >= 0
+        ? Math.floor(item.minAge)
+        : Number.MAX_SAFE_INTEGER;
+    if (kidsMode) {
+      return item.isKidsSafe && minAge === 0 && !mature && !unverifiedExternal;
+    }
+    if (mature) return age >= 18 && adultMode;
+    // Unknown external certifications are not shown to under-18 profiles.
+    // Adults may browse the metadata, but DetailModal keeps playback disabled
+    // until a certification is actually available.
+    if (unverifiedExternal) return age >= 18;
+    if (age < 13) return item.isKidsSafe && minAge <= age;
+    return minAge <= age;
   });
 }
 

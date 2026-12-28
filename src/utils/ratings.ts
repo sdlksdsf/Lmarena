@@ -6,7 +6,7 @@ export interface RatingState {
   isKidsSafe: boolean;
   /** True only when a recognized certification was supplied by the source. */
   verified: boolean;
-  /** True for an explicit adult flag or a mature certification/age. */
+  /** True for content restricted to the 18+ section. */
   isAdult: boolean;
 }
 
@@ -22,7 +22,9 @@ const RATING_MAP: Record<string, RatingState> = {
   G: { rating: 'G', minAge: 0, isKidsSafe: true, verified: true, isAdult: false },
   PG: { rating: 'PG', minAge: 7, isKidsSafe: true, verified: true, isAdult: false },
   'PG-13': { rating: 'PG-13', minAge: 13, isKidsSafe: false, verified: true, isAdult: false },
-  R: { rating: 'R', minAge: 18, isKidsSafe: false, verified: true, isAdult: true },
+  // The product's 17+ tier uses verified R ratings. NC-17, TV-MA, and an
+  // explicit adult flag remain restricted to the 18+ section.
+  R: { rating: 'R', minAge: 17, isKidsSafe: false, verified: true, isAdult: false },
   'NC-17': { rating: 'NC-17', minAge: 18, isKidsSafe: false, verified: true, isAdult: true },
   'TV-Y': { rating: 'TV-Y', minAge: 0, isKidsSafe: true, verified: true, isAdult: false },
   'TV-Y7': { rating: 'TV-Y7', minAge: 7, isKidsSafe: true, verified: true, isAdult: false },
@@ -33,14 +35,83 @@ const RATING_MAP: Record<string, RatingState> = {
   'TV-MA': { rating: 'TV-MA', minAge: 18, isKidsSafe: false, verified: true, isAdult: true },
 };
 
+/** Certifications reserved for the 18+ tier. Verified R is handled separately as 17+. */
 export function isMatureRating(rating: MaturityRating | undefined): boolean {
-  return rating === 'R' || rating === 'NC-17' || rating === 'TV-MA';
+  return rating === 'NC-17' || rating === 'TV-MA';
 }
 
-/** Mature means R, NC-17, TV-MA, or an explicit 18+ metadata flag. */
-export function isMatureItem(item: Pick<MediaItem, 'rating' | 'minAge' | 'isAdult'>): boolean {
+/**
+ * Return whether an observation belongs in the 18+ only section. A verified
+ * R/17 observation is the explicit exception; missing or conflicting age data
+ * remains conservative rather than becoming visible to a younger profile.
+ */
+export function isAdultRatingObservation(
+  rating: MaturityRating | undefined,
+  minAge: number,
+  adult = false,
+  verified = false
+): boolean {
+  const age = Number.isFinite(minAge) ? minAge : 0;
+  if (rating === 'R') {
+    // Only a verified, internally consistent R/17 observation is eligible for
+    // the 17+ tier. Unverified or conflicting R observations stay restricted.
+    return !(adult === false && age === 17 && verified === true);
+  }
+  return Boolean(adult) || age >= 18 || isMatureRating(rating);
+}
+
+/** True only for titles reserved for the 18+ section. */
+export function isMatureItem(item: Pick<MediaItem, 'rating' | 'minAge' | 'isAdult' | 'ratingVerified'>): boolean {
   const minAge = Number.isFinite(item.minAge) ? item.minAge : 0;
-  return Boolean(item.isAdult) || minAge >= 18 || isMatureRating(item.rating);
+  return isAdultRatingObservation(item.rating, minAge, Boolean(item.isAdult), item.ratingVerified === true);
+}
+
+/** True when an item carries an external provider identity, including legacy compound IDs. */
+export function hasExternalMetadata(item: Partial<MediaItem>): boolean {
+  const hasIdentifier = (value: unknown) =>
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    (typeof value === 'string' && value.trim().length > 0);
+  return Boolean(
+    item.metadataSource === 'tmdb' ||
+      item.metadataSource === 'anilist' ||
+      hasIdentifier(item.tmdbId) ||
+      hasIdentifier(item.anilistId) ||
+      hasIdentifier(item.malId) ||
+      hasIdentifier(item.imdbId) ||
+      (typeof item.id === 'string' &&
+        (/^tmdb_(?:(?:movie|tv|series)_)?\d+$/.test(item.id) || /^anilist_\d+$/.test(item.id)))
+  );
+}
+
+/**
+ * AniList and TMDB list responses do not provide a US certification. Such an
+ * item is not safe to expose to an under-18 profile merely because its list
+ * query used a non-adult filter. Detail verification can clear this state.
+ */
+export function isExternalRatingUnverified(item: Partial<MediaItem>): boolean {
+  return hasExternalMetadata(item) &&
+    !item.isAdult &&
+    (item.ratingVerified !== true || !item.rating || item.rating === 'NR');
+}
+
+/** A human-readable label that does not turn an unknown rating into a certification. */
+export function ratingDisplayLabel(
+  item: Pick<MediaItem, 'rating' | 'minAge' | 'isAdult' | 'ratingVerified' | 'metadataSource'>
+): string {
+  const minAge = Number.isFinite(item.minAge) ? Math.floor(item.minAge) : 0;
+  const mature = isMatureItem(item);
+  if (mature) {
+    const certification = item.rating === 'NR'
+      ? 'Rating unavailable'
+      : item.ratingVerified === true
+      ? item.rating
+      : `${item.rating} (unverified)`;
+    return `${certification} · 18+`;
+  }
+  if (isExternalRatingUnverified(item)) return 'Rating unavailable';
+  if (item.rating === 'R' && item.ratingVerified === true && minAge === 17) return 'R · 17+';
+  if (item.rating === 'NR') return 'Not rated';
+  return item.rating;
 }
 
 function normalizeCertification(certification: string): string {
@@ -58,8 +129,8 @@ function isTvRating(rating: MaturityRating): boolean {
 
 /**
  * Build a rating observation from a source certification. TMDB list responses
- * do not contain certifications, so callers must pass null there. In
- * particular, the TMDB `adult` flag is an 18+ signal, not proof of R/TV-MA.
+ * do not contain certifications, so callers must pass null there. An explicit
+ * adult flag always promotes the observation to the 18+ section.
  */
 export function ratingFromCertification(
   certification?: string | null,
@@ -88,7 +159,7 @@ export function ratingStateFromItem(item: MediaItem): RatingState {
     rating: item.rating,
     minAge,
     isKidsSafe: Boolean(item.isKidsSafe) && !mature,
-    verified: Boolean(item.ratingVerified && item.rating !== 'NR'),
+    verified: item.ratingVerified === true && item.rating !== 'NR',
     isAdult: Boolean(item.isAdult || mature),
   };
 }
@@ -98,7 +169,7 @@ function hasVerifiedCertification(state: RatingState): boolean {
 }
 
 function isAdultObservation(state: RatingState): boolean {
-  return state.isAdult || isMatureRating(state.rating) || state.minAge >= 18;
+  return isAdultRatingObservation(state.rating, state.minAge, state.isAdult, state.verified);
 }
 
 /**
@@ -138,6 +209,7 @@ export function mergeRatingStates(existing: RatingState, incoming: RatingState):
     !isAdult &&
     minAge <= 12 &&
     !isMatureRating(chosen.rating) &&
+    chosen.rating !== 'R' &&
     chosen.isKidsSafe &&
     (verified || (!existingVerified && !incomingVerified && existing.isKidsSafe && incoming.isKidsSafe));
 

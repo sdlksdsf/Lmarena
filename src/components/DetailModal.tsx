@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X, Play, Plus, Check, Sparkles, Star, Users, ShieldAlert, Calendar } from 'lucide-react';
+import { X, Play, Plus, Check, Sparkles, Star, Users, Calendar } from 'lucide-react';
 import type { Episode, MediaItem } from '../types';
 import { PosterArt } from './PosterArt';
-import { getSimilarItems } from '../utils/recommendations';
-import { isMatureItem } from '../utils/catalog';
+import { SafeMediaImage } from './SafeMediaImage';
+import { filterByAgeAndMode, getSimilarItems } from '../utils/recommendations';
+import { hasExternalMetadata, isExternalRatingUnverified, isMatureItem, ratingDisplayLabel } from '../utils/catalog';
 import {
   applyTmdbDetails,
   fetchTmdbDetails,
@@ -28,13 +29,13 @@ interface DetailModalProps {
   dolbyAtmosEnabled: boolean;
   autoPlay?: boolean;
   adultUnlocked: boolean;
-  adultProfile: boolean;
   onClose: () => void;
   onSelect: (item: MediaItem) => void;
   onWatch: (item: MediaItem, episodeNumber?: number, seasonNumber?: number) => void;
   onToggleWatchlist: (id: string) => void;
   onItemUpdated: (item: MediaItem) => void;
-  onRequestAdultAccess: () => void;
+  userAge: number;
+  kidsMode: boolean;
 }
 
 const PROVIDER_LABELS: Record<PlayerProvider, string> = {
@@ -52,10 +53,10 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   onWatch,
   onToggleWatchlist,
   onItemUpdated,
-  onRequestAdultAccess,
+  userAge,
+  kidsMode,
   autoPlay = false,
   adultUnlocked,
-  adultProfile,
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [selectedEp, setSelectedEp] = useState(1);
@@ -69,6 +70,9 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   const [seasonEpisodes, setSeasonEpisodes] = useState<TmdbEpisode[]>([]);
   const [episodesContext, setEpisodesContext] = useState<string | null>(null);
   const [episodesLoading, setEpisodesLoading] = useState(false);
+  const itemAllowed = Boolean(
+    item && filterByAgeAndMode([item], userAge, kidsMode, adultUnlocked).length > 0
+  );
 
   useEffect(() => {
     setIsPlaying(false);
@@ -81,21 +85,30 @@ export const DetailModal: React.FC<DetailModalProps> = ({
     setDetailsLoading(Boolean(item));
     setSeasonEpisodes([]);
     setEpisodesContext(null);
-    if (!item) {
+    if (!item || !itemAllowed) {
       setDetailsLoading(false);
       return;
     }
 
-    const needsRatingCheck = Boolean(
-      (item.tmdbId || item.metadataSource === 'tmdb' || item.metadataSource === 'anilist') &&
-        !item.ratingVerified &&
-        !item.isAdult
-    );
-    if (autoPlay && canPlayItem(item) && (!isMatureItem(item) || adultUnlocked) && !needsRatingCheck) {
-      setIsPlaying(true);
-    }
-
+    const externalSource = hasExternalMetadata(item);
     let active = true;
+    let candidate = item;
+    const startIfAllowed = (nextItem: MediaItem, recordHistory = false) => {
+      if (!autoPlay || !active || !canPlayItem(nextItem)) return;
+      const allowed = filterByAgeAndMode([nextItem], userAge, kidsMode, adultUnlocked).length > 0;
+      if (
+        allowed &&
+        !isExternalRatingUnverified(nextItem) &&
+        (!isMatureItem(nextItem) || adultUnlocked)
+      ) {
+        setIsPlaying(true);
+        if (recordHistory) onWatch(nextItem);
+      }
+    };
+    // Local demo entries have no external details request. External titles wait
+    // for the current check so a conflicting certification cannot autoplay.
+    if (!externalSource) startIfAllowed(item);
+
     fetchTmdbDetails(item)
       .then((nextDetails) => {
         if (!active) return;
@@ -104,6 +117,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
         setDetails(nextDetails);
         setDetailsItemId(item.id);
         const updated = applyTmdbDetails(item, nextDetails);
+        candidate = updated;
         if (nextDetails.seasons?.length && !nextDetails.seasons.some((season) => season.seasonNumber === 1)) {
           setSelectedSeason(nextDetails.seasons[0].seasonNumber);
         }
@@ -113,7 +127,10 @@ export const DetailModal: React.FC<DetailModalProps> = ({
         if (active) setDetailsCheckedItemId(item.id);
       })
       .finally(() => {
-        if (active) setDetailsLoading(false);
+        if (active) {
+          setDetailsLoading(false);
+          startIfAllowed(candidate, true);
+        }
       });
     return () => {
       active = false;
@@ -121,12 +138,12 @@ export const DetailModal: React.FC<DetailModalProps> = ({
     // The id is the request identity. Updating the same item with new details
     // must not start another details request and create a render loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.id, autoPlay]);
+  }, [item?.id, autoPlay, itemAllowed]);
 
   // TMDB anime entries can be enriched with an exact AniList/MAL mapping.
   // Non-exact search matches are ignored by findAniListMapping.
   useEffect(() => {
-    if (!item || item.type !== 'anime' || item.anilistId) return;
+    if (!item || !itemAllowed || item.type !== 'anime' || item.anilistId) return;
     let active = true;
     findAniListMapping(item)
       .then((mapping) => {
@@ -138,13 +155,14 @@ export const DetailModal: React.FC<DetailModalProps> = ({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.id]);
+  }, [item?.id, itemAllowed]);
 
   // TMDB TV details contain season summaries; the season endpoint contains
   // the actual episode names, numbers, air dates, and still artwork.
   useEffect(() => {
     if (
       !item ||
+      !itemAllowed ||
       getProviderMediaType(item) !== 'tv' ||
       !canPlayItem(item) ||
       (item.episodes && item.episodes.length > 0)
@@ -174,88 +192,43 @@ export const DetailModal: React.FC<DetailModalProps> = ({
     return () => {
       active = false;
     };
-  }, [item, selectedSeason]);
+  }, [item, selectedSeason, itemAllowed]);
 
   if (!item) return null;
 
   // Details can reveal a mature certification after the list page was loaded.
-  // Use the merged item for both the UI and the playback guard.
+  // Re-check the merged item so a newly discovered restriction closes the view
+  // instead of exposing its title, artwork, or playback controls.
   const activeDetails = details && detailsItemId === item.id ? details : null;
   const displayItem = activeDetails ? applyTmdbDetails(item, activeDetails) : item;
-  const matureBlocked = isMatureItem(displayItem) && !adultUnlocked;
-  const hasExternalRatingSource = Boolean(
-    displayItem.tmdbId || displayItem.metadataSource === 'tmdb' || displayItem.metadataSource === 'anilist'
-  );
-  const ratingCheckPending =
-    hasExternalRatingSource &&
-    !displayItem.ratingVerified &&
-    !displayItem.isAdult &&
-    (detailsLoading || detailsCheckedItemId !== item.id);
+  const displayItemAllowed =
+    filterByAgeAndMode([displayItem], userAge, kidsMode, adultUnlocked).length > 0;
+  if (!itemAllowed || !displayItemAllowed) return null;
+
+  const hasExternalRatingSource = hasExternalMetadata(displayItem);
+  const detailsCheckPending =
+    hasExternalRatingSource && (detailsLoading || detailsCheckedItemId !== item.id);
+  const ratingCheckPending = detailsCheckPending && isExternalRatingUnverified(displayItem);
   const ratingUnknown =
     hasExternalRatingSource &&
-    !displayItem.ratingVerified &&
-    !displayItem.isAdult &&
-    !ratingCheckPending;
-  const playbackRatingBlocked = ratingUnknown && !adultProfile;
+    isExternalRatingUnverified(displayItem) &&
+    !detailsCheckPending;
+  // Unknown ratings are not an adult-profile bypass. Playback stays disabled
+  // until a recognized certification is available for every profile.
+  const playbackRatingBlocked = ratingUnknown;
   const certifiedMatureRating =
-    displayItem.ratingVerified &&
-    (displayItem.rating === 'R' || displayItem.rating === 'NC-17' || displayItem.rating === 'TV-MA');
+    displayItem.ratingVerified === true &&
+    (displayItem.rating === 'NC-17' || displayItem.rating === 'TV-MA');
   const showAdultFlagNote = displayItem.isAdult && !certifiedMatureRating;
   const ratingStatusNote = showAdultFlagNote
-    ? displayItem.ratingVerified
+    ? displayItem.ratingVerified === true
       ? '18+ metadata flag'
       : '18+ metadata flag; certification unavailable'
-    : !displayItem.ratingVerified
+    : displayItem.ratingVerified !== true
     ? ratingCheckPending
       ? 'details pending'
       : 'certification unavailable'
     : '';
-
-  if (matureBlocked) {
-    return (
-      <AnimatePresence>
-        <motion.div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-        >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-3xl border border-red-500/25 bg-[#11131d] p-7 text-center shadow-2xl"
-            initial={{ scale: 0.96, y: 16 }}
-            animate={{ scale: 1, y: 0 }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <ShieldAlert className="mx-auto h-10 w-10 text-red-300" />
-            <h2 className="mt-4 font-display text-2xl font-black text-white">18+ confirmation required</h2>
-            <p className="mt-3 text-sm leading-relaxed text-white/60">
-              {displayItem.ratingVerified
-                ? `${displayItem.title} is rated ${displayItem.rating} by the available metadata.`
-                : `${displayItem.title} has mature or explicit 18+ metadata.`}{' '}
-              Unlock adult access before viewing or playing it.
-            </p>
-            <button
-              type="button"
-              onClick={onRequestAdultAccess}
-              className="mt-6 w-full rounded-xl bg-red-500 px-4 py-3 text-sm font-bold text-white hover:bg-red-400"
-            >
-              Confirm Adult Access
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="mt-3 w-full rounded-xl border border-white/15 px-4 py-2.5 text-xs font-semibold text-white/70 hover:bg-white/10"
-            >
-              Back to catalog
-            </button>
-          </motion.div>
-        </motion.div>
-      </AnimatePresence>
-    );
-  }
 
   const similar = getSimilarItems(displayItem, catalog, 4);
   const displayScore = activeDetails?.voteAverage ?? displayItem.score;
@@ -269,7 +242,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
     ? provider
     : availableProviders[0];
   const playable =
-    availableProviders.length > 0 && !ratingCheckPending && !playbackRatingBlocked;
+    availableProviders.length > 0 && !detailsCheckPending && !playbackRatingBlocked;
   const playerUrl =
     isPlaying && playable && activeProvider
       ? buildPlayerUrl(displayItem, {
@@ -289,7 +262,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   const canChooseAudio = availableProviders.some((source) => source === 'vidlink' || source === 'vidhawk');
 
   const handlePlay = () => {
-    if (ratingCheckPending || playbackRatingBlocked) return;
+    if (detailsCheckPending || playbackRatingBlocked) return;
     if (activeProvider && activeProvider !== provider) setProvider(activeProvider);
     setIsPlaying(true);
     if (playable && !isTv) {
@@ -300,7 +273,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   };
 
   const handleEpisodeSelect = (episodeNumber: number) => {
-    if (ratingCheckPending || playbackRatingBlocked) return;
+    if (detailsCheckPending || playbackRatingBlocked) return;
     if (activeProvider && activeProvider !== provider) setProvider(activeProvider);
     setSelectedEp(episodeNumber);
     setIsPlaying(true);
@@ -352,6 +325,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                   className="absolute inset-0 h-full w-full"
                   frameBorder="0"
                   allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                  referrerPolicy="no-referrer"
                   allowFullScreen
                 />
               ) : (
@@ -385,7 +359,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                       {activeDetails?.voteCount ? ` (${activeDetails.voteCount.toLocaleString()} votes)` : ''}
                     </span>
                     <span className="rounded border border-white/25 px-1.5 py-0.5 text-[11px] text-white/90">
-                      {displayItem.rating}{showAdultFlagNote ? ' · 18+' : ''}
+                      {ratingDisplayLabel(displayItem)}
                     </span>
                     <span className="text-white/75">
                       {displayItem.year || 'TBA'} · {displayDuration || 'Duration not listed'}
@@ -398,11 +372,11 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                     <button
                       type="button"
                       onClick={handlePlay}
-                      disabled={ratingCheckPending || playbackRatingBlocked}
+                      disabled={detailsCheckPending || playbackRatingBlocked}
                       className="inline-flex items-center gap-2 rounded bg-white px-6 py-2.5 text-sm font-bold text-black transition hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Play className="h-4 w-4 fill-black" />
-                      {ratingCheckPending
+                      {detailsCheckPending
                         ? 'Checking rating…'
                         : playbackRatingBlocked
                         ? 'Rating unavailable'
@@ -462,11 +436,11 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                       </div>
                     )}
                   </div>
-                  {(ratingCheckPending || playbackRatingBlocked) && (
+                  {(detailsCheckPending || playbackRatingBlocked) && (
                     <p className="mt-3 max-w-2xl text-[11px] leading-relaxed text-amber-200/75">
-                      {ratingCheckPending
+                      {detailsCheckPending
                         ? 'Checking the source maturity rating before enabling playback.'
-                        : 'This profile is under 18 and the metadata rating is unavailable. Adult access is required for unknown-rated external titles.'}
+                        : 'The certification is unavailable, so playback remains disabled until the rating can be verified.'}
                     </p>
                   )}
                 </div>
@@ -493,7 +467,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                 <p><span className="text-white/45">Genres:</span> {displayGenres.join(', ') || 'Not listed'}</p>
                 <p><span className="text-white/45">Release Year:</span> {displayItem.year || 'TBA'}</p>
                 <p>
-                  <span className="text-white/45">Rating:</span> {displayItem.rating}
+                  <span className="text-white/45">Rating:</span> {ratingDisplayLabel(displayItem)}
                   {hasExternalRatingSource && ratingStatusNote && (
                     <span className="text-white/40"> · {ratingStatusNote}</span>
                   )}
@@ -521,18 +495,16 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                       key={actor.id}
                       className="w-28 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#1f1f1f]"
                     >
-                      {actor.profileUrl ? (
-                        <img
-                          src={actor.profileUrl}
-                          alt={actor.name}
-                          loading="lazy"
-                          className="h-32 w-full object-cover object-top"
-                        />
-                      ) : (
-                        <div className="flex h-32 w-full items-center justify-center bg-white/5 text-lg font-bold text-white/30">
-                          {actor.name.slice(0, 1)}
-                        </div>
-                      )}
+                      <SafeMediaImage
+                        src={actor.profileUrl}
+                        alt={actor.name}
+                        fallback={
+                          <div className="flex h-32 w-full items-center justify-center bg-white/5 text-lg font-bold text-white/30">
+                            {actor.name.slice(0, 1)}
+                          </div>
+                        }
+                        className="h-32 w-full object-cover object-top"
+                      />
                       <div className="p-2">
                         <p className="line-clamp-1 text-[11px] font-bold text-white">{actor.name}</p>
                         <p className="line-clamp-1 text-[10px] text-white/55">{actor.character}</p>
@@ -585,18 +557,16 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                         className="flex w-full items-center gap-3 rounded-lg border border-white/5 bg-white/[0.03] p-3 text-left transition hover:bg-white/[0.08] sm:gap-4"
                       >
                         <div className="relative h-20 w-32 shrink-0 overflow-hidden rounded-md bg-white/5 sm:h-24 sm:w-40">
-                          {ep.stillUrl ? (
-                            <img
-                              src={ep.stillUrl}
-                              alt={`${ep.title} episode still`}
-                              loading="lazy"
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-white/25">
-                              <Play className="h-6 w-6" />
-                            </div>
-                          )}
+                          <SafeMediaImage
+                            src={ep.stillUrl}
+                            alt={`${ep.title} episode still`}
+                            fallback={
+                              <div className="flex h-full w-full items-center justify-center text-white/25">
+                                <Play className="h-6 w-6" />
+                              </div>
+                            }
+                            className="h-full w-full object-cover"
+                          />
                           <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-white">
                             E{ep.number}
                           </span>

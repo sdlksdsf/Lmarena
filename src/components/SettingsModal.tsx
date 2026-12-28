@@ -4,6 +4,7 @@ import { X, Volume2, Baby, ShieldCheck, Palette, Lock, CheckCircle2, AlertTriang
 import type { PersonalityMode, ThemeId, UserAccount, UserSettings } from '../types';
 import { dolbyAtmosEngine } from '../utils/dolbyAtmos';
 import { hashPassword } from '../utils/storage';
+import { isAdultAge } from '../utils/recommendations';
 
 interface SettingsModalProps {
   open: boolean;
@@ -46,6 +47,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [newAge, setNewAge] = useState(String(user.age));
   const [confirmPw, setConfirmPw] = useState('');
   const [ageMsg, setAgeMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const adultEligible = isAdultAge(user.age) && !settings.kidsMode;
 
   useEffect(() => {
     if (open) {
@@ -58,21 +60,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleAgeChange = async (e: React.FormEvent) => {
     e.preventDefault();
     setAgeMsg(null);
-    const parsed = parseInt(newAge, 10);
-    if (isNaN(parsed) || parsed < 5 || parsed > 120) {
+    const parsed = Number(newAge);
+    if (!Number.isInteger(parsed) || parsed < 5 || parsed > 120) {
       setAgeMsg({ type: 'err', text: 'Enter a valid age between 5 and 120.' });
       return;
     }
     const hash = await hashPassword(confirmPw);
     if (hash !== user.passwordHash) {
-      setAgeMsg({ type: 'err', text: 'Incorrect password. Age verification requires your current password.' });
+      setAgeMsg({ type: 'err', text: 'Incorrect password. Declared age changes require your current password.' });
       return;
     }
     onUpdateAge(parsed);
     setConfirmPw('');
     setAgeMsg({
       type: 'ok',
-      text: `Age updated to ${parsed}. Catalog filtering updated (${parsed >= 18 ? 'Adult tier; separate 18+ confirmation required' : parsed >= 13 ? 'Teen Tier' : 'Kids Only'}).`,
+      text: `Age updated to ${parsed}. Catalog filtering updated (${parsed >= 18 ? 'Adult tier; separate 18+ confirmation required' : parsed >= 17 ? 'Teen 17+ tier; verified R titles available' : parsed >= 13 ? 'Teen 13+ tier' : 'Kids Only'}).`,
     });
   };
 
@@ -209,34 +211,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </section>
 
               {/* Explicit Mature Content Unlock */}
+              {adultEligible && (
               <section className="rounded-2xl border border-red-500/20 bg-red-500/[0.04] p-4 space-y-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-white">
                   <ShieldCheck className="h-4 w-4 text-red-300" />
                   18+ Movies & Anime
                 </div>
                 <p className="text-xs leading-relaxed text-white/55">
-                  Mature titles are separate from the regular rows. Unlocking requires an adult profile,
-                  Kids Mode off, an age confirmation, and your current profile password.
+                  NC-17, TV-MA, and explicit 18+ titles are separate from the regular rows. Verified R-rated
+                  titles are available at 17+. Unlocking requires an adult profile, Kids Mode off, and your
+                  current profile password in this browser-local demo.
                 </p>
                 <button
                   type="button"
                   onClick={onRequestAdultAccess}
                   className="rounded-xl border border-red-400/30 bg-red-500/15 px-4 py-2 text-xs font-bold text-red-100 transition hover:bg-red-500/25"
                 >
-                  {settings.adultMode && user.age >= 18 && !settings.kidsMode
+                  {settings.adultMode && isAdultAge(user.age) && !settings.kidsMode
                     ? 'Open 18+ Section'
                     : 'Confirm 18+ Access'}
                 </button>
               </section>
+              )}
 
-              {/* Password-Protected Age Verification */}
+              {/* Declared age & password confirmation */}
               <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-white">
                   <Lock className="h-4 w-4" style={{ color: 'var(--accent)' }} />
-                  Age Verification ({user.age} yrs · {user.age >= 18 ? 'Adult' : user.age >= 13 ? 'Teen' : 'Kids'})
+                  Declared Age & Password Confirmation ({user.age} yrs · {isAdultAge(user.age) ? 'Adult (18+)' : user.age === 17 ? 'Teen (17+)' : user.age >= 13 ? 'Teen (13+)' : 'Kids'})
                 </div>
                 <p className="text-xs text-white/55">
-                  To change your account age, confirm your current password for safety.
+                  To change the declared age in this browser-local demo, confirm your current password. This is not independent identity verification.
                 </p>
                 <form onSubmit={handleAgeChange} className="grid gap-2.5 sm:grid-cols-3">
                   <input

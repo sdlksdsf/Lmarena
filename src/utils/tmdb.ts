@@ -1,6 +1,8 @@
 import type { MediaItem, MaturityRating } from '../types';
+import { fetchWithTimeout } from './http';
+import { tmdbImageUrl } from './media';
 import {
-  isMatureRating,
+  isAdultRatingObservation,
   mergeRatingStates,
   ratingFromCertification,
   ratingStateFromItem,
@@ -8,11 +10,12 @@ import {
 } from './ratings';
 
 const TMDB_BASE = 'https://api.themoviedb.org/3';
-const IMG_BASE = 'https://image.tmdb.org/t/p';
 const MAX_TMDB_PAGE = 500;
 
+// Keep credentials out of source control. The production project supplies this
+// through its environment; local development uses .env (see .env.example).
 export const DEFAULT_TMDB_KEY =
-  (import.meta.env.VITE_TMDB_API_KEY as string | undefined) || '18b99b7ed74f1f6407089a3471cd6e5a';
+  (import.meta.env.VITE_TMDB_API_KEY as string | undefined)?.trim() || '';
 
 export type CatalogKind = 'all' | 'movie' | 'tv' | 'anime';
 
@@ -90,7 +93,7 @@ const PALETTES: Array<[string, string, string]> = [
 ];
 
 function imageUrl(path: unknown, size = 'w500'): string | undefined {
-  return typeof path === 'string' && path.length > 0 ? `${IMG_BASE}/${size}${path}` : undefined;
+  return tmdbImageUrl(path, size);
 }
 
 function positiveInteger(value: unknown): number | undefined {
@@ -248,7 +251,9 @@ function catalogEndpoints(
   query: string,
   adultOnly: boolean
 ): CatalogEndpoint[] {
-  const common = { include_adult: 'true' };
+  // General browsing must not download explicit metadata for Kids Mode or
+  // underage profiles. The dedicated adult browser opts in explicitly.
+  const common = { include_adult: adultOnly ? 'true' : 'false' };
   if (query) {
     const movie: CatalogEndpoint = {
       url: makeTmdbUrl('/search/movie', apiKey, page, { ...common, query }),
@@ -275,6 +280,9 @@ function catalogEndpoints(
     // verified through their details response instead.
     movieParams.certification = 'R|NC-17';
     movieParams.certification_country = 'US';
+    // TMDB documents certification filters together with `region` as well as
+    // `certification_country`; supply both instead of relying on a partial filter.
+    movieParams.region = 'US';
   }
   const movie: CatalogEndpoint = {
     url: makeTmdbUrl('/discover/movie', apiKey, page, movieParams),
@@ -302,7 +310,9 @@ function catalogEndpoints(
       with_genres: '16',
       with_original_language: 'ja',
       sort_by: 'popularity.desc',
-      ...(adultOnly ? { certification: 'R|NC-17', certification_country: 'US' } : {}),
+      ...(adultOnly
+        ? { certification: 'R|NC-17', certification_country: 'US', region: 'US' }
+        : {}),
     }),
     type: 'movie',
     forceAnime: true,
@@ -331,12 +341,12 @@ export async function fetchTmdbCatalogPage({
   const safePage = Number.isFinite(page) && page >= 1
     ? Math.min(MAX_TMDB_PAGE, Math.floor(page))
     : 1;
-  if (!apiKey) return { items: [], page: safePage, totalPages: safePage, totalResults: 0 };
+  if (!apiKey) throw new Error('TMDB API key is not configured');
   const normalizedQuery = query.trim();
   const endpoints = catalogEndpoints(kind, safePage, apiKey, normalizedQuery, adultOnly);
   const responses = await Promise.allSettled(
     endpoints.map(async (endpoint) => {
-      const res = await fetch(endpoint.url);
+      const res = await fetchWithTimeout(endpoint.url);
       if (!res.ok) return null;
       const data: unknown = await res.json();
       return data && typeof data === 'object' ? (data as TmdbPageResponse) : null;
@@ -345,7 +355,7 @@ export async function fetchTmdbCatalogPage({
 
   const seen = new Set<string>();
   const items: MediaItem[] = [];
-  let totalPages = safePage;
+  let totalPages = 1;
   let totalResults = 0;
   let successfulRequests = 0;
 
@@ -473,7 +483,7 @@ export async function fetchTmdbDetails(
   const appended = endpointType === 'movie' ? 'credits,release_dates' : 'credits,content_ratings';
 
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       makeTmdbUrl(`/${endpointType}/${numericId}`, apiKey, null, {
         append_to_response: appended,
       })
@@ -562,17 +572,18 @@ export async function fetchTmdbDetails(
 export function applyTmdbDetails(item: MediaItem, details: TmdbDetails): MediaItem {
   const isTv = sourceTypeFromId(item) === 'tv';
   const incomingRating: RatingState =
-    details.ratingVerified && details.rating && details.rating !== 'NR'
+    details.ratingVerified === true && details.rating && details.rating !== 'NR'
       ? ratingFromCertification(details.rating, { adult: details.isAdult, tv: isTv })
       : {
           rating: details.rating ?? 'NR',
           minAge: typeof details.minAge === 'number' && Number.isFinite(details.minAge) ? details.minAge : 13,
           isKidsSafe: false,
           verified: false,
-          isAdult: Boolean(
-            details.isAdult ||
-              isMatureRating(details.rating) ||
-              (typeof details.minAge === 'number' && details.minAge >= 18)
+          isAdult: isAdultRatingObservation(
+            details.rating,
+            typeof details.minAge === 'number' && Number.isFinite(details.minAge) ? details.minAge : 13,
+            Boolean(details.isAdult),
+            false
           ),
         };
   const rating = mergeRatingStates(ratingStateFromItem(item), incomingRating);
@@ -608,17 +619,27 @@ export async function enrichTmdbItemsWithDetails(
   apiKey = DEFAULT_TMDB_KEY
 ): Promise<MediaItem[]> {
   const enriched = [...items];
+  // Explicit adult flags already require the 18+ tier; verified list items do
+  // not need another details request. Everything else needs a certification
+  // check before an under-18 profile can see it.
+  const candidateIndexes = items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.ratingVerified !== true && !item.isAdult)
+    .map(({ index }) => index);
   let cursor = 0;
   const worker = async () => {
-    while (cursor < items.length) {
-      const index = cursor;
+    while (cursor < candidateIndexes.length) {
+      const index = candidateIndexes[cursor];
       cursor += 1;
-      const item = items[index];
-      const details = await fetchTmdbDetails(item, apiKey);
-      if (details) enriched[index] = applyTmdbDetails(item, details);
+      try {
+        const details = await fetchTmdbDetails(items[index], apiKey);
+        if (details) enriched[index] = applyTmdbDetails(items[index], details);
+      } catch {
+        // A failed detail check leaves the conservative unknown rating intact.
+      }
     }
   };
-  const workerCount = Math.min(4, items.length);
+  const workerCount = Math.min(4, candidateIndexes.length);
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return enriched;
 }
@@ -641,7 +662,7 @@ export async function fetchTmdbSeason(
   }
 
   try {
-    const res = await fetch(makeTmdbUrl(`/tv/${numericId}/season/${season}`, apiKey, null));
+    const res = await fetchWithTimeout(makeTmdbUrl(`/tv/${numericId}/season/${season}`, apiKey, null));
     if (!res.ok) return null;
     const data: any = await res.json();
     if (!data || typeof data !== 'object' || !Array.isArray(data.episodes)) return null;

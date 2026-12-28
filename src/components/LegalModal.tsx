@@ -77,27 +77,30 @@ export const LegalModal: React.FC<LegalModalProps> = ({ open, initialTab = 'tos'
                   <section>
                     <h3 className="font-semibold text-white">2. Age Verification & Content Filtering</h3>
                     <p>
-                      Users are asked to provide an accurate age during registration. Content rated TV-MA, R, NC-17,
-                      or explicitly marked 18+ is hidden unless the profile is 18+ and the separate password/age
-                      confirmation succeeds. Profiles with Kids Mode enabled display only family-safe catalog items.
-                      Changing your account age requires password confirmation. This browser-local gate is not
+                      Users are asked to provide an accurate age during registration. Verified R-rated content is
+                      available to 17+ profiles; NC-17, TV-MA, and explicitly marked 18+ content is hidden unless
+                      the profile is 18+ and the separate password/age confirmation succeeds. Unknown external
+                      certifications are not shown to under-18 profiles, and playback remains disabled while a
+                      certification is unresolved. Profiles with Kids Mode enabled display only family-safe catalog
+                      items. Changing your account age requires password confirmation. This browser-local gate is not
                       independent identity verification; production enforcement requires a trusted backend.
                     </p>
                   </section>
                   <section>
                     <h3 className="font-semibold text-white">3. Account Security & Anti-Abuse</h3>
                     <p>
-                      To protect the platform from automated bots, spam, and credential-stuffing attacks, AintFlix
-                      enforces interactive CAPTCHA verification, honeypot detection, and temporary account lockout after
-                      5 consecutive failed sign-in attempts.
+                      This demo includes a honeypot field, a local human-check delay, and temporary lockout after
+                      5 consecutive failed sign-in attempts. The human-check is not a third-party CAPTCHA or a
+                      security boundary; production anti-abuse controls require a trusted server.
                     </p>
                   </section>
                   <section>
                     <h3 className="font-semibold text-white">4. Intellectual Property</h3>
                     <p>
                       All UI designs, branding, recommendation algorithms, and original metadata on AintFlix are
-                      protected by applicable intellectual property laws. Demo catalog artwork is rendered procedurally
-                      for showcase purposes.
+                      protected by applicable intellectual property laws. Demo catalog entries are fictional; live
+                      posters, banners, and episode artwork come from the metadata providers and remain subject to
+                      their terms.
                     </p>
                   </section>
                 </>
@@ -115,9 +118,9 @@ export const LegalModal: React.FC<LegalModalProps> = ({ open, initialTab = 'tos'
                   <section>
                     <h3 className="font-semibold text-white">2. Local & Cloud Storage</h3>
                     <p>
-                      In the live demo environment, data is persisted securely in your browser&apos;s localStorage. When
-                      connected to Supabase, the same schema is stored in PostgreSQL with Row-Level Security (RLS) so
-                      only the authenticated owner can read or modify their records.
+                      This demo currently stores profile and preference data in your browser&apos;s localStorage.
+                      Local storage is not a secure server-side database or a trusted identity boundary. This UI does
+                      not connect to Supabase or verify account ownership remotely.
                     </p>
                   </section>
                   <section>

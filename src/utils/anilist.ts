@@ -1,4 +1,6 @@
 import type { MediaItem, MaturityRating } from '../types';
+import { fetchWithTimeout, wait } from './http';
+import { safeMediaUrl } from './media';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 
@@ -182,8 +184,10 @@ function mapAniListItem(raw: AniListMedia | null | undefined): MediaItem | null 
     cast: [],
     palette: PALETTES[raw.id % PALETTES.length],
     motif: 'grid',
-    posterUrl: raw.coverImage?.large || raw.coverImage?.medium || undefined,
-    backdropUrl: raw.bannerImage || raw.coverImage?.large || undefined,
+    posterUrl:
+      safeMediaUrl(raw.coverImage?.large) || safeMediaUrl(raw.coverImage?.medium) || undefined,
+    backdropUrl:
+      safeMediaUrl(raw.bannerImage) || safeMediaUrl(raw.coverImage?.large) || undefined,
     // Do not claim SUB/DUB or a weekly simulcast without source data.
     subDub: undefined,
     simulcastDay: undefined,
@@ -191,34 +195,50 @@ function mapAniListItem(raw: AniListMedia | null | undefined): MediaItem | null 
 }
 
 async function requestAniList<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-  const response = await fetch(ANILIST_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ query, variables }),
-  });
-  if (!response.ok) {
-    if (response.status === 429) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const response = await fetchWithTimeout(ANILIST_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query, variables }),
+    });
+
+    if (response.status === 429 && attempt < 2) {
       const retryAfter = response.headers.get('Retry-After');
       const reset = response.headers.get('X-RateLimit-Reset');
-      const retry = retryAfter ?? reset;
-      throw new Error(`AniList rate limit reached${retry ? `; retry after ${retry}` : ''}`);
+      const retryValue = retryAfter ?? reset;
+      const retrySeconds = retryValue?.trim() ? Number(retryValue) : Number.NaN;
+      const delay = Number.isFinite(retrySeconds)
+        ? Math.min(5_000, Math.max(250, retrySeconds * 1_000))
+        : 500 * 2 ** attempt;
+      await wait(delay);
+      continue;
     }
-    throw new Error(`AniList request failed (${response.status})`);
+
+    if (!response.ok) {
+      if (response.status === 429) {
+        const retryAfter = response.headers.get('Retry-After');
+        const reset = response.headers.get('X-RateLimit-Reset');
+        const retry = retryAfter ?? reset;
+        throw new Error(`AniList rate limit reached${retry ? `; retry after ${retry}` : ''}`);
+      }
+      throw new Error(`AniList request failed (${response.status})`);
+    }
+    const payload = (await response.json()) as T & { errors?: Array<{ message?: string }> };
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new Error('AniList returned an invalid response');
+    }
+    if (payload.errors?.length) {
+      throw new Error(payload.errors[0].message || 'AniList returned an error');
+    }
+    return payload;
   }
-  const payload = (await response.json()) as T & { errors?: Array<{ message?: string }> };
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new Error('AniList returned an invalid response');
-  }
-  if (payload.errors?.length) {
-    throw new Error(payload.errors[0].message || 'AniList returned an error');
-  }
-  return payload;
+  throw new Error('AniList request failed');
 }
 
 /** Fetch one page of real AniList anime metadata (maximum 50 per page). */
 export async function fetchAniListCatalogPage({
   page = 1,
-  perPage = 20,
+  perPage = 50,
   search = '',
   adultOnly = false,
 }: {
@@ -230,10 +250,18 @@ export async function fetchAniListCatalogPage({
   const requestedPage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
   const safePerPage = Number.isFinite(perPage)
     ? Math.min(50, Math.max(1, Math.floor(perPage)))
-    : 20;
+    : 50;
   // AniList limits Page depth to 5,000 entries. Cap before requesting too.
   const maxDepthPage = Math.max(1, Math.floor(5000 / safePerPage));
-  const safePage = Math.min(requestedPage, maxDepthPage);
+  if (requestedPage > maxDepthPage) {
+    // Do not silently clamp a deep request to the last page: callers would
+    // otherwise receive duplicate entries while another provider keeps paging.
+    return {
+      items: [], page: requestedPage, totalPages: maxDepthPage,
+      hasNextPage: false, totalResults: 0,
+    };
+  }
+  const safePage = requestedPage;
   const query = `
     query ($page: Int, $perPage: Int, $search: String, $isAdult: Boolean) {
       Page(page: $page, perPage: $perPage) {
@@ -251,24 +279,27 @@ export async function fetchAniListCatalogPage({
     page: safePage,
     perPage: safePerPage,
     search: search.trim() || null,
-    // Null means no isAdult filter for the general catalog. Only the adult
-    // browser requests the explicit true filter.
-    isAdult: adultOnly ? true : null,
+    // General browsing excludes explicit metadata as well as filtering it in
+    // the UI. Only the dedicated adult browser requests true.
+    isAdult: adultOnly ? true : false,
   });
   const pageData = payload.data?.Page;
   if (!pageData) throw new Error('AniList returned no page data');
-  const items = (Array.isArray(pageData.media) ? pageData.media : [])
+  const mappedItems = (Array.isArray(pageData.media) ? pageData.media : [])
     .map(mapAniListItem)
     .filter((item): item is MediaItem => Boolean(item));
-  const hasNextPage = Boolean(pageData.pageInfo?.hasNextPage) && safePage < maxDepthPage;
   const reportedLastPage = positiveInteger(pageData.pageInfo?.lastPage)
     ? pageData.pageInfo.lastPage
-    : hasNextPage
+    : Boolean(pageData.pageInfo?.hasNextPage)
     ? safePage + 1
     : safePage;
   const reportedPage = positiveInteger(pageData.pageInfo?.currentPage)
     ? Math.min(maxDepthPage, pageData.pageInfo.currentPage)
     : safePage;
+  const inRange = reportedPage === safePage && reportedLastPage >= safePage;
+  const items = inRange ? mappedItems : [];
+  const hasNextPage =
+    inRange && Boolean(pageData.pageInfo?.hasNextPage) && safePage < maxDepthPage;
   const total =
     typeof pageData.pageInfo?.total === 'number' &&
     Number.isFinite(pageData.pageInfo.total) &&
@@ -279,7 +310,7 @@ export async function fetchAniListCatalogPage({
   return {
     items,
     page: reportedPage,
-    totalPages: Math.min(maxDepthPage, Math.max(safePage, reportedLastPage)),
+    totalPages: Math.min(maxDepthPage, reportedLastPage),
     hasNextPage,
     totalResults: total,
   };

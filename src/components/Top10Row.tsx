@@ -1,6 +1,7 @@
 import React from 'react';
 import type { MediaItem } from '../types';
 import { PosterArt } from './PosterArt';
+import { ScrollableRow } from './ScrollableRow';
 
 interface Top10RowProps {
   items: MediaItem[];
@@ -21,12 +22,17 @@ export const Top10Row: React.FC<Top10RowProps> = ({ items, onSelect }) => {
         Top 10 Shows & Movies Today
       </h2>
 
-      <div className="no-scrollbar flex gap-4 overflow-x-auto pb-2 pt-1">
+      <ScrollableRow
+        label="Top 10 Shows and Movies"
+        itemCount={ranked.length}
+        scrollerClassName="flex gap-4 pb-2 pt-1"
+      >
         {ranked.map((item, idx) => (
           <button
+            type="button"
             key={item.id}
             onClick={() => onSelect(item)}
-            className="group relative flex shrink-0 items-end text-left focus:outline-none"
+            className="group relative flex shrink-0 items-end text-left focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
           >
             <span className="top10-number z-10 -mr-6 select-none text-[115px] sm:text-[148px] font-black leading-[0.8] transition group-hover:scale-105">
               {idx + 1}
@@ -36,7 +42,7 @@ export const Top10Row: React.FC<Top10RowProps> = ({ items, onSelect }) => {
             </div>
           </button>
         ))}
-      </div>
+      </ScrollableRow>
     </section>
   );
 };

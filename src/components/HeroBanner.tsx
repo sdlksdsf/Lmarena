@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Play, Info, Plus, Check } from 'lucide-react';
 import type { MediaItem } from '../types';
 import { PosterArt } from './PosterArt';
+import { ratingDisplayLabel } from '../utils/ratings';
 
 interface HeroBannerProps {
   item: MediaItem;
@@ -83,7 +84,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
 
       {/* Netflix right-side maturity badge */}
       <div className="hidden sm:flex items-center absolute bottom-32 right-0 z-10 border-l-[3px] border-white/80 bg-[#333333]/70 py-1.5 pl-3 pr-8 text-xs font-semibold text-white backdrop-blur-sm">
-        {item.rating}
+        {ratingDisplayLabel(item)}
       </div>
     </section>
   );

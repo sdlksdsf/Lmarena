@@ -4,6 +4,7 @@ import { Play, Calendar, Subtitles, Sparkles, Info } from 'lucide-react';
 import type { MediaItem } from '../types';
 import { PosterArt } from './PosterArt';
 import { MediaRow } from './MediaRow';
+import { PaginatedGrid } from './PaginatedGrid';
 
 interface AnimeHubProps {
   animeItems: MediaItem[];
@@ -183,13 +184,15 @@ export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
         </div>
 
         {/* Full Responsive Anime Grid */}
-        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {filtered.map((item) => (
+        <PaginatedGrid
+          items={filtered}
+          pageSize={60}
+          className="mt-6"
+          renderItem={(item) => (
             <motion.button
-              key={item.id}
               onClick={() => onSelect(item)}
               whileHover={{ y: -4 }}
-              className="group overflow-hidden rounded bg-[#1b1b1b] text-left transition hover:ring-2 hover:ring-[#f47521]"
+              className="group overflow-hidden rounded bg-[#1b1b1b] text-left transition hover:ring-2 hover:ring-[#f47521] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f47521]"
             >
               <div className="relative aspect-[2/3] w-full">
                 <PosterArt item={item} variant="poster" className="h-full w-full" />
@@ -212,8 +215,8 @@ export const AnimeHub: React.FC<AnimeHubProps> = ({ animeItems, onSelect }) => {
                 </div>
               </div>
             </motion.button>
-          ))}
-        </div>
+          )}
+        />
 
         {filtered.length === 0 && (
           <div className="mt-8 rounded-lg border border-white/10 bg-white/[0.03] p-10 text-center text-sm text-white/55">

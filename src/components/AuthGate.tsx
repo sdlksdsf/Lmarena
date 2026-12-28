@@ -18,24 +18,15 @@ interface AuthGateProps {
   onOpenLegal: (tab: 'tos' | 'privacy') => void;
 }
 
-function generateCaptcha() {
-  const a = Math.floor(Math.random() * 9) + 2;
-  const b = Math.floor(Math.random() * 9) + 1;
-  const ops = ['+', '×'] as const;
-  const op = ops[Math.floor(Math.random() * ops.length)];
-  const answer = op === '+' ? a + b : a * b;
-  return { prompt: `${a} ${op} ${b} = ?`, answer };
-}
-
 export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [age, setAge] = useState('22');
+  const [age, setAge] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Security: Honeypot + Turnstile-style human verification + Rate Limiting
+  // Demo-only anti-abuse controls; these are not a server security boundary.
   const [honeypot, setHoneypot] = useState('');
   const [verifyState, setVerifyState] = useState<'idle' | 'checking' | 'verified'>('idle');
   const [rateLimit, setRateLimit] = useState(getRateLimit);
@@ -94,7 +85,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
       const pwHash = await hashPassword(password);
 
       if (mode === 'signup') {
-        const parsedAge = Math.max(5, Math.min(120, parseInt(age, 10) || 18));
+        const parsedAge = Number(age);
+        if (!Number.isInteger(parsedAge) || parsedAge < 5 || parsedAge > 120) {
+          setError('Enter a valid declared age between 5 and 120.');
+          setLoading(false);
+          return;
+        }
         if (findAccountByEmail(email)) {
           setError('An account with this email already exists. Please sign in.');
           setLoading(false);
@@ -182,8 +178,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
             </p>
           </div>
           <div className="flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-300">
-            <Shield className="h-3 w-3" />
-            Protected
+          <Shield className="h-3 w-3" />
+          Local demo profile
           </div>
         </div>
 
@@ -241,7 +237,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-white/70">Age</label>
+                <label className="mb-1 block text-xs font-medium text-white/70">Declared Age</label>
                 <input
                   type="number"
                   min={5}
@@ -290,7 +286,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
             </div>
           </div>
 
-          {/* Turnstile-style Human Verification Widget */}
+          {/* Demo human-check; not a third-party CAPTCHA. */}
           <div className="flex items-center justify-between rounded-xl border border-white/15 bg-[#11131d] px-3.5 py-3">
             <button
               type="button"
@@ -320,6 +316,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
               <span>AintFlix Shield</span>
             </div>
           </div>
+          <p className="-mt-2 text-[10px] leading-relaxed text-white/35">
+            Demo check only — not a third-party CAPTCHA or verified identity check.
+          </p>
 
           {error && (
             <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
@@ -338,7 +337,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
               ? `Locked — Retry in ${lockSeconds}s`
               : mode === 'login'
               ? 'Sign In to AintFlix'
-              : 'Create Verified Account'}
+              : 'Create Demo Account'}
           </button>
 
           <button
@@ -353,7 +352,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
 
         <div className="mt-5 flex items-center justify-between text-[11px] text-white/45">
           <span>Attempts left: {attemptsLeft}/{MAX_LOGIN_ATTEMPTS}</span>
-          <span>SHA-256 Protected</span>
+          <span>Browser-local demo storage</span>
         </div>
 
         <p className="mt-4 text-center text-[11px] leading-relaxed text-white/50">

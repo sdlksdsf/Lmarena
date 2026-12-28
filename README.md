@@ -4,20 +4,21 @@ A React 18 + TypeScript streaming interface inspired by Netflix and Crunchyroll,
 
 ## What is implemented
 
-- **On-demand paginated catalog** — TMDB movie/TV pages and AniList anime pages are fetched one page at a time. **Load More Titles** requests the next page; search also requests new metadata pages instead of pretending to have a hardcoded million-title catalog.
-- **Real metadata and artwork** — TMDB posters/backdrops, cast, ratings, season summaries, episode names, air dates, runtimes, and episode stills are used when supplied. AniList supplies anime artwork, episode counts, AniList/MAL IDs, and explicit `isAdult` flags.
-- **Accurate unknowns** — TMDB list responses commonly omit certifications, so those titles start as `NR` rather than receiving an invented rating. Opening details loads the real US certification when available. AniList `isAdult` is retained as an explicit 18+ flag, not converted into a fabricated `R`/`TV-MA` certification. Missing dates, runtimes, episode counts, schedules, track lists, and artwork are left unknown instead of fabricated.
+- **Provider-backed catalog expansion** — TMDB movie/TV pages and AniList anime pages are fetched on demand with exact provider IDs and deduplication. **Load next page** requests one page; **Load 10 pages** sequentially requests a bounded batch without a simultaneous page-request burst. Search uses the same pagination. The number of visible, age-eligible entries depends on provider responses and rating verification; no fixed 2,000-title count is claimed.
+- **Responsive scrolling and large grids** — horizontal rows have visible left/right buttons on desktop and touch screens, keyboard arrow-key support, and edge-state handling. Large movie, series, anime, and adult grids reveal cards in batches of 60 to keep the DOM responsive.
+- **Real metadata and artwork** — TMDB posters/backdrops, cast, ratings, season summaries, episode names, air dates, runtimes, and episode stills are used when supplied. AniList supplies anime artwork, episode counts, AniList/MAL IDs, and explicit `isAdult` flags. Artwork is restricted to validated HTTPS TMDB/AniList image URLs, with broken-image fallbacks and no-referrer loading.
+- **Accurate unknowns** — TMDB list responses commonly omit certifications, so the app requests bounded detail checks instead of inventing a rating. Unknown external certifications are hidden from under-18 profiles, and playback remains disabled while a certification is unresolved. AniList `isAdult` is retained as an explicit 18+ flag, not converted into a fabricated `R`/`TV-MA` certification. Missing dates, runtimes, episode counts, schedules, track lists, and artwork are left unknown instead of fabricated.
 - **Season and episode browser** — TMDB season counts and episode metadata are loaded on demand. Season 0 specials are not offered because the documented embed routes use one-based seasons/episodes. Real episode stills appear when TMDB provides them.
 - **Anime hub** — AniList and TMDB anime/animated-film metadata, exact-title MAL/AniList mapping where possible, and next-airing information when AniList supplies it. SUB/DUB and weekly schedule filters never invent availability.
 - **Iframe playback only** — BingeAPI remains the default source, VidLink is an optional source, and VidHawk is an experimental optional anime source for entries with a real AniList or MAL ID. There is no custom direct-media/Netflix-style player and no trailer fallback.
-- **Dedicated 18+ section** — R, NC-17, TV-MA, and explicit 18+ movies and anime are excluded from regular rows. The adult section requires an adult profile, Kids Mode off, an age confirmation, and the current profile password.
+- **Age-tier catalog** — verified R-rated titles are available to 17+ profiles; NC-17, TV-MA, and explicit 18+ movies and anime are excluded from regular rows. The dedicated 18+ section requires an adult profile, Kids Mode off, an age confirmation, and the current profile password. Adult navigation and settings controls are omitted for under-18 profiles and Kids Mode.
 - **Existing app features** — recommendations, watch history/watchlist, themes, Dolby Atmos Web Audio processing, responsive navigation, and local demo fallback.
 
 ## Important limits
 
 - A metadata page or embed-route documentation is not a guarantee that a playable stream exists. Provider availability, licensing, SUB/DUB tracks, and episode coverage depend on the third-party provider and title. VidHawk remains an experimental route option; route construction is not playback verification.
-- The supplied BingeAPI value is an embed URL, not a separate API key. The TMDB key is configured separately.
-- **The current account, age, password hash, settings, and adult unlock are browser-local.** The password gate improves the UI flow but is not a security boundary or independent age verification. Adult unlock is session-only and is requested again after reload/sign-in. Strict production enforcement requires a trusted server/backend with verified account and age state.
+- The supplied BingeAPI value is an embed URL, not a separate API key. No TMDB key is hardcoded in source; configure `VITE_TMDB_API_KEY` through the environment. Because this is a static client, environment values are visible to browser users; use a server-side metadata proxy if a key must remain private.
+- **The current account, declared age, password hash, settings, and adult unlock are browser-local.** The password gate improves the UI flow but is not a security boundary, independent age verification, or a bypass-proof control. Adult unlock is session-only and is requested again after reload/sign-in. Strict production enforcement requires a trusted server/backend with verified account and age state.
 - The small `CATALOG` in `src/data/catalog.ts` is an offline/demo fallback only. Its fictional/local IDs are never sent as valid provider IDs. Real metadata responses replace it.
 
 ## Player routes
@@ -47,7 +48,7 @@ src/
 ├── types/index.ts          # Shared media, provider, episode & profile types
 └── utils/
     ├── anilist.ts          # Paginated AniList GraphQL metadata & exact MAL mapping
-    ├── catalog.ts          # Age classification and safe TMDB/AniList merging
+    ├── catalog.ts          # Provider-ID preservation and safe TMDB/AniList merging
     ├── player.ts           # BingeAPI, VidLink & VidHawk iframe URL builders
     ├── ratings.ts          # Certification provenance, adult flags & conservative rating merges
     ├── recommendations.ts  # Recommendations and declared-age/Kids Mode filters
@@ -63,10 +64,11 @@ npm run dev     # Vite binds to 0.0.0.0
 npm run build   # Type-check and production build into dist/
 ```
 
-Set `VITE_TMDB_API_KEY` to override the TMDB metadata key. AniList's public GraphQL endpoint does not require an API key for these read queries. The BingeAPI embed URL itself does not require an API key.
+Copy `.env.example` to `.env` and set `VITE_TMDB_API_KEY` for live TMDB metadata. AniList's public GraphQL endpoint does not require an API key for these read queries. The BingeAPI embed URL itself does not require an API key. General catalog requests exclude explicit metadata and perform bounded TMDB detail checks; only the dedicated adult browser opts into explicit metadata. Without a TMDB key, the disclosed offline demo fallback remains available.
 
 ## Security & legal
 
-- The existing demo auth uses browser-local password hashing, a math human-check, honeypot, and login lockout. These are demo controls, not a substitute for server-side authentication.
-- `vercel.json` sets SPA rewrites and security headers.
+- The existing demo auth uses browser-local password hashing, a local human-check delay, honeypot, and login lockout. The human-check is not a third-party CAPTCHA, and these are demo controls, not a substitute for server-side authentication.
+- `vercel.json` sets SPA rewrites, a restrictive Content Security Policy, and security headers. The policy allows only the metadata/API, artwork, and configured iframe providers used by the app; third-party playback compatibility still depends on those providers.
+- Remote poster, banner, cast, and episode-still URLs are validated before rendering. React text rendering remains escaped; no provider HTML is injected with `dangerouslySetInnerHTML`.
 - AintFlix does not host video files. Use only content and providers you are authorized to distribute; playback availability and licensing remain with the third-party sources.

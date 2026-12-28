@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Search, Settings, LogOut, X, Bell, Home, Film, Tv, Sparkles, Flame, Shield } from 'lucide-react';
 import type { UserAccount, UserSettings } from '../types';
+import { isAdultAge } from '../utils/recommendations';
 
 export type NavTab = 'home' | 'movies' | 'series' | 'anime' | 'adult' | 'top10' | 'history';
 
@@ -37,6 +38,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const visibleNavItems = NAV_ITEMS.filter(
+    ({ id }) => id !== 'adult' || (isAdultAge(user.age) && !settings.kidsMode)
+  );
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 40);
@@ -64,7 +68,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             <nav className="hidden items-center gap-5 md:flex">
-              {NAV_ITEMS.map(({ id, label }) => {
+              {visibleNavItems.map(({ id, label }) => {
                 const active = activeTab === id;
                 return (
                   <button
@@ -156,7 +160,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Mobile Bottom Nav */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-white/10 bg-[#121212]/95 py-2 backdrop-blur-md md:hidden">
-        {NAV_ITEMS.filter(({ id }) => id !== 'top10').map(({ id, label, icon: Icon }) => {
+        {visibleNavItems.filter(({ id }) => id !== 'top10').map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           return (
             <button

@@ -7,6 +7,15 @@ export function isAdultAge(age: number): boolean {
 }
 
 /**
+ * Whether a profile may play a title whose certification remains unknown.
+ * This does not unlock explicitly mature titles; those still require the
+ * separate adultMode check in filterByAgeAndMode.
+ */
+export function canPlayWithUnverifiedRating(userAge: number, kidsMode: boolean): boolean {
+  return !kidsMode && isAdultAge(userAge);
+}
+
+/**
  * Filter catalog by Kids Mode and the profile's declared age.
  */
 export function filterByAgeAndMode(
@@ -30,10 +39,10 @@ export function filterByAgeAndMode(
       return item.isKidsSafe && minAge === 0 && !mature && !unverifiedExternal;
     }
     if (mature) return age >= 18 && adultMode;
-    // Unknown external certifications are not shown to under-18 profiles.
-    // Adults may browse the metadata, but DetailModal keeps playback disabled
-    // until a certification is actually available.
-    if (unverifiedExternal) return age >= 18;
+    // Unknown external certifications are hidden from under-18 profiles.
+    // Eligible adult profiles may browse and play them with the caution label;
+    // explicitly mature titles still require the separate adultMode unlock.
+    if (unverifiedExternal) return canPlayWithUnverifiedRating(age, kidsMode);
     if (age < 13) return item.isKidsSafe && minAge <= age;
     return minAge <= age;
   });

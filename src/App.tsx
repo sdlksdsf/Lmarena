@@ -18,7 +18,12 @@ import {
   saveWatchlist,
   setActiveSession,
 } from './utils/storage';
-import { filterByAgeAndMode, getRecommendedItems, isAdultAge } from './utils/recommendations';
+import {
+  canPlayWithUnverifiedRating,
+  filterByAgeAndMode,
+  getRecommendedItems,
+  isAdultAge,
+} from './utils/recommendations';
 import { IntroAnimation } from './components/IntroAnimation';
 import { AuthGate } from './components/AuthGate';
 import { Navbar, type NavTab } from './components/Navbar';
@@ -35,9 +40,9 @@ import { DetailModal } from './components/DetailModal';
 import { SettingsModal } from './components/SettingsModal';
 import { LegalModal } from './components/LegalModal';
 
-// Load a small bounded batch immediately, then continue automatically as the
-// viewport approaches the end of the catalog. This avoids a sparse first page.
-const INITIAL_CATALOG_PAGES = 3;
+// Load a bounded five-page batch immediately, then continue automatically as
+// the viewport approaches the end of the catalog. This avoids a sparse first page.
+const INITIAL_CATALOG_PAGES = 5;
 
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
@@ -464,7 +469,10 @@ export default function App() {
   const handleWatch = (item: MediaItem, episodeNumber?: number, seasonNumber?: number) => {
     if (!user) return;
     const allowed = filterByAgeAndMode([item], user.age, settings.kidsMode, adultUnlocked).length > 0;
-    if (!allowed || isExternalRatingUnverified(item)) return;
+    const unverifiedPlaybackAllowed = canPlayWithUnverifiedRating(user.age, settings.kidsMode);
+    // The age filter keeps unknown external ratings away from under-18 and
+    // Kids Mode profiles. Adults may record playback with the caution label.
+    if (!allowed || (isExternalRatingUnverified(item) && !unverifiedPlaybackAllowed)) return;
     const existing = history.filter((h) => h.mediaId !== item.id);
     const prev = history.find((h) => h.mediaId === item.id);
     const nextProgress = Math.min(98, (prev?.progress ?? 18) + 22);

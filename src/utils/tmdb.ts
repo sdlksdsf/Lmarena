@@ -278,7 +278,9 @@ function catalogEndpoints(
     // TMDB discover/movie supports certification filters. Discover/tv does
     // not expose equivalent certification parameters, so TV candidates are
     // verified through their details response instead.
-    movieParams.certification = 'R|NC-17';
+    // Adult discovery is strictly NC-17 for movies. Verified R/17 titles stay
+    // in the regular catalog through the normal discovery/detail path.
+    movieParams.certification = 'NC-17';
     movieParams.certification_country = 'US';
     // TMDB documents certification filters together with `region` as well as
     // `certification_country`; supply both instead of relying on a partial filter.
@@ -311,7 +313,7 @@ function catalogEndpoints(
       with_original_language: 'ja',
       sort_by: 'popularity.desc',
       ...(adultOnly
-        ? { certification: 'R|NC-17', certification_country: 'US', region: 'US' }
+        ? { certification: 'NC-17', certification_country: 'US', region: 'US' }
         : {}),
     }),
     type: 'movie',

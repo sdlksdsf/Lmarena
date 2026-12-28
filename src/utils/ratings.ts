@@ -102,15 +102,16 @@ export function ratingDisplayLabel(
   const mature = isMatureItem(item);
   if (mature) {
     const certification = item.rating === 'NR'
-      ? 'Rating unavailable'
+      ? 'Caution: rating not verified'
       : item.ratingVerified === true
       ? item.rating
-      : `${item.rating} (unverified)`;
+      : `Caution: ${item.rating} unverified`;
     return `${certification} · 18+`;
   }
-  if (isExternalRatingUnverified(item)) return 'Rating unavailable';
+  if (isExternalRatingUnverified(item) || item.rating === 'NR') {
+    return 'Caution: rating not verified';
+  }
   if (item.rating === 'R' && item.ratingVerified === true && minAge === 17) return 'R · 17+';
-  if (item.rating === 'NR') return 'Not rated';
   return item.rating;
 }
 

@@ -9,6 +9,8 @@ export interface CatalogPageResult {
   totalResults: number;
   succeeded: boolean;
   partial: boolean;
+  /** True when at least one healthy provider explicitly has another page. */
+  hasMore: boolean;
 }
 
 export interface CatalogBatchResult {
@@ -20,6 +22,8 @@ export interface CatalogBatchResult {
   partial: boolean;
   failed: boolean;
   cancelled: boolean;
+  /** False at a provider boundary, including an empty out-of-range page. */
+  hasMore: boolean;
 }
 
 export interface CatalogFetchOptions {
@@ -42,6 +46,7 @@ export async function fetchCatalogPage(
   let totalPages = 1;
   let totalResults = 0;
   let succeeded = false;
+  let hasMore = false;
 
   if (tmdbResult.status === 'fulfilled') {
     let tmdbItems = tmdbResult.value.items;
@@ -56,12 +61,20 @@ export async function fetchCatalogPage(
     items.push(...tmdbItems);
     totalPages = Math.max(totalPages, tmdbResult.value.totalPages);
     totalResults += tmdbResult.value.totalResults;
+    hasMore = hasMore || tmdbResult.value.page < tmdbResult.value.totalPages;
     succeeded = true;
   }
   if (anilistResult.status === 'fulfilled') {
     items.push(...anilistResult.value.items);
-    totalPages = Math.max(totalPages, anilistResult.value.totalPages);
+    totalPages = Math.max(
+      totalPages,
+      anilistResult.value.totalPages,
+      anilistResult.value.hasNextPage ? page + 1 : 1
+    );
     totalResults += anilistResult.value.totalResults;
+    // AniList's explicit signal is more reliable than a conflicting lastPage
+    // value when a provider returns a deep or mismatched page.
+    hasMore = hasMore || anilistResult.value.hasNextPage;
     succeeded = true;
   }
 
@@ -72,6 +85,7 @@ export async function fetchCatalogPage(
     totalResults,
     succeeded,
     partial: succeeded && (tmdbResult.status === 'rejected' || anilistResult.status === 'rejected'),
+    hasMore,
   };
 }
 
@@ -94,23 +108,33 @@ export async function fetchCatalogBatch(
   let succeeded = false;
   let partial = false;
   let failed = false;
+  let hasMore = false;
 
   for (let offset = 0; offset < batchSize; offset += 1) {
     if (isCancelled()) {
-      return { page: lastSuccessfulPage, items, totalPages, totalResults, succeeded, partial, failed, cancelled: true };
+      return { page: lastSuccessfulPage, items, totalPages, totalResults, succeeded, partial, failed, cancelled: true, hasMore };
     }
     const currentPage = page + offset;
-    if (succeeded && currentPage > totalPages) break;
+    if (succeeded && currentPage > totalPages) {
+      hasMore = false;
+      break;
+    }
 
     const result = await fetchCatalogPage(currentPage, query, options);
     if (isCancelled()) {
-      return { page: lastSuccessfulPage, items, totalPages, totalResults, succeeded, partial, failed, cancelled: true };
+      return { page: lastSuccessfulPage, items, totalPages, totalResults, succeeded, partial, failed, cancelled: true, hasMore };
     }
     if (!result.succeeded) {
+      // Keep the previous hasMore value so a retry can resume at this page.
       failed = true;
       break;
     }
-    if (result.totalPages < currentPage && result.items.length === 0) break;
+    if (result.totalPages < currentPage && result.items.length === 0) {
+      // Both providers are beyond their usable range. Do not leave the caller
+      // thinking another page exists and repeatedly requesting this page.
+      hasMore = false;
+      break;
+    }
 
     succeeded = true;
     partial = partial || result.partial;
@@ -118,8 +142,12 @@ export async function fetchCatalogBatch(
     totalPages = Math.max(totalPages, result.totalPages);
     totalResults += result.totalResults;
     lastSuccessfulPage = currentPage;
-    if (currentPage >= totalPages) break;
+    hasMore = result.hasMore;
+    if (!result.hasMore || currentPage >= totalPages) {
+      hasMore = false;
+      break;
+    }
   }
 
-  return { page: lastSuccessfulPage, items, totalPages, totalResults, succeeded, partial, failed, cancelled: false };
+  return { page: lastSuccessfulPage, items, totalPages, totalResults, succeeded, partial, failed, cancelled: false, hasMore };
 }

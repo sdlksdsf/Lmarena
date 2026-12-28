@@ -26,6 +26,7 @@ import { HeroBanner } from './components/HeroBanner';
 import { Top10Row } from './components/Top10Row';
 import { MediaRow } from './components/MediaRow';
 import { PaginatedGrid } from './components/PaginatedGrid';
+import { AutoLoadSentinel } from './components/AutoLoadSentinel';
 import { PosterArt } from './components/PosterArt';
 import { AnimeHub } from './components/AnimeHub';
 import { AdultHub } from './components/AdultHub';
@@ -33,6 +34,10 @@ import { AdultGateModal } from './components/AdultGateModal';
 import { DetailModal } from './components/DetailModal';
 import { SettingsModal } from './components/SettingsModal';
 import { LegalModal } from './components/LegalModal';
+
+// Load a small bounded batch immediately, then continue automatically as the
+// viewport approaches the end of the catalog. This avoids a sparse first page.
+const INITIAL_CATALOG_PAGES = 3;
 
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
@@ -66,11 +71,15 @@ export default function App() {
   // as soon as either metadata service returns a successful response.
   const [liveCatalog, setLiveCatalog] = useState<MediaItem[]>(CATALOG);
   const [catalogPage, setCatalogPage] = useState(1);
-  const [catalogTotalPages, setCatalogTotalPages] = useState(1);
+  const [catalogHasMore, setCatalogHasMore] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogAutoLoadPaused, setCatalogAutoLoadPaused] = useState(false);
   const [usingDemoCatalog, setUsingDemoCatalog] = useState(true);
   const catalogRequestRef = useRef(0);
+  const catalogLoadingRef = useRef(true);
+  const catalogHasMoreRef = useRef(false);
+  const catalogAutoLoadPausedRef = useRef(false);
   const lastCatalogQueryRef = useRef<string | null>(null);
   const [adultMetadataItems, setAdultMetadataItems] = useState<MediaItem[]>([]);
   const [adultMetadataPage, setAdultMetadataPage] = useState(1);
@@ -82,39 +91,78 @@ export default function App() {
   const loadCatalogPage = useCallback(
     async (page: number, append: boolean, query: string, pageCount = 1) => {
       const requestId = ++catalogRequestRef.current;
+      catalogLoadingRef.current = true;
+      catalogAutoLoadPausedRef.current = false;
       setCatalogLoading(true);
       setCatalogError(null);
-
-      const result = await fetchCatalogBatch(
-        page,
-        query,
-        pageCount,
-        () => requestId !== catalogRequestRef.current,
-        { verifyRatings: true }
-      );
-      if (result.cancelled || requestId !== catalogRequestRef.current) return;
-
-      const { items: incoming, totalPages: nextTotalPages, succeeded, partial, failed } = result;
-      if (succeeded) {
-        setLiveCatalog((current) => mergeCatalogItems(append ? current : [], incoming));
-        setUsingDemoCatalog(false);
-        setCatalogPage(result.page);
-        setCatalogTotalPages((current) =>
-          append ? Math.max(current, nextTotalPages) : Math.max(1, nextTotalPages)
-        );
-      } else if (!append) {
-        if (query) {
-          setLiveCatalog([]);
-          setUsingDemoCatalog(false);
-        } else {
-          setLiveCatalog((current) => (current.length > 0 ? current : CATALOG));
-          setUsingDemoCatalog(true);
-        }
-        setCatalogPage(1);
-        setCatalogTotalPages(1);
+      setCatalogAutoLoadPaused(false);
+      if (!append) {
+        catalogHasMoreRef.current = false;
+        setCatalogHasMore(false);
       }
 
-      if (!succeeded) {
+      try {
+        const result = await fetchCatalogBatch(
+          page,
+          query,
+          pageCount,
+          () => requestId !== catalogRequestRef.current,
+          { verifyRatings: true }
+        );
+        if (result.cancelled || requestId !== catalogRequestRef.current) return;
+
+        const {
+          items: incoming,
+          succeeded,
+          partial,
+          failed,
+          hasMore: nextHasMore,
+        } = result;
+        const pauseAutoLoad = !succeeded || failed;
+        catalogAutoLoadPausedRef.current = pauseAutoLoad;
+        catalogHasMoreRef.current = nextHasMore;
+        setCatalogAutoLoadPaused(pauseAutoLoad);
+        setCatalogHasMore(nextHasMore);
+        if (succeeded) {
+          setLiveCatalog((current) => mergeCatalogItems(append ? current : [], incoming));
+          setUsingDemoCatalog(false);
+          setCatalogPage(result.page);
+        } else if (!append) {
+          if (query) {
+            setLiveCatalog([]);
+            setUsingDemoCatalog(false);
+          } else {
+            setLiveCatalog((current) => (current.length > 0 ? current : CATALOG));
+            setUsingDemoCatalog(true);
+          }
+          setCatalogPage(1);
+        }
+
+        if (!succeeded) {
+          setCatalogError(
+            query
+              ? 'Metadata search is unavailable right now. Try again or clear your search.'
+              : append
+              ? 'Could not load the next metadata page. Your loaded titles are still shown.'
+              : 'Metadata services are unavailable. The offline demo catalog is still shown.'
+          );
+        } else if (failed || partial) {
+          setCatalogError('Some metadata pages or sources could not be loaded. The available titles are shown.');
+        }
+      } catch {
+        if (requestId !== catalogRequestRef.current) return;
+        if (!append) {
+          if (query) {
+            setLiveCatalog([]);
+            setUsingDemoCatalog(false);
+          } else {
+            setLiveCatalog((current) => (current.length > 0 ? current : CATALOG));
+            setUsingDemoCatalog(true);
+          }
+          setCatalogPage(1);
+        }
+        catalogAutoLoadPausedRef.current = true;
+        setCatalogAutoLoadPaused(true);
         setCatalogError(
           query
             ? 'Metadata search is unavailable right now. Try again or clear your search.'
@@ -122,10 +170,12 @@ export default function App() {
             ? 'Could not load the next metadata page. Your loaded titles are still shown.'
             : 'Metadata services are unavailable. The offline demo catalog is still shown.'
         );
-      } else if (failed || partial) {
-        setCatalogError('Some metadata pages or sources could not be loaded. The available titles are shown.');
+      } finally {
+        if (requestId === catalogRequestRef.current) {
+          catalogLoadingRef.current = false;
+          setCatalogLoading(false);
+        }
       }
-      setCatalogLoading(false);
     },
     []
   );
@@ -140,13 +190,19 @@ export default function App() {
     // request alive instead of issuing the same metadata page twice.
     if (lastCatalogQueryRef.current === debouncedQuery) return;
     lastCatalogQueryRef.current = debouncedQuery;
-    void loadCatalogPage(1, false, debouncedQuery);
+    void loadCatalogPage(1, false, debouncedQuery, INITIAL_CATALOG_PAGES);
   }, [debouncedQuery, loadCatalogPage]);
 
-  const loadMore = useCallback((pageCount = 1) => {
-    if (catalogLoading || catalogPage >= catalogTotalPages) return;
-    void loadCatalogPage(catalogPage + 1, true, debouncedQuery, pageCount);
-  }, [catalogLoading, catalogPage, catalogTotalPages, debouncedQuery, loadCatalogPage]);
+  const loadMore = useCallback(() => {
+    if (
+      catalogLoadingRef.current ||
+      catalogAutoLoadPausedRef.current ||
+      !catalogHasMoreRef.current
+    ) {
+      return;
+    }
+    void loadCatalogPage(catalogPage + 1, true, debouncedQuery);
+  }, [catalogPage, debouncedQuery, loadCatalogPage]);
 
   const loadAdultMetadataPage = useCallback(async (page: number, append: boolean) => {
     const requestId = ++adultRequestRef.current;
@@ -781,39 +837,52 @@ export default function App() {
             <div className="mx-auto mt-24 max-w-xl px-6 text-center">
               <h2 className="text-xl font-bold text-white">No titles match this view</h2>
               <p className="mt-2 text-sm leading-relaxed text-white/50">
-                Try another search or genre, or load more metadata pages.
+                Try another search or genre. More metadata loads automatically as you scroll.
               </p>
             </div>
           )}
         </main>
       )}
 
-      {activeTab !== 'history' && activeTab !== 'adult' && catalogPage < catalogTotalPages && (
-        <div className="mx-auto max-w-[1600px] px-4 py-8 text-center sm:px-10">
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => loadMore(1)}
-              disabled={catalogLoading}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10 disabled:opacity-50"
-            >
-              {catalogLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {catalogLoading ? 'Loading metadata…' : 'Load next page'}
-            </button>
-            <button
-              type="button"
-              onClick={() => loadMore(10)}
-              disabled={catalogLoading}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/5 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10 disabled:opacity-50"
-            >
-              Load 10 pages
-            </button>
+      {activeTab !== 'history' && activeTab !== 'adult' &&
+        (catalogLoading || (catalogError && catalogAutoLoadPaused) || catalogHasMore) && (
+          <div className="mx-auto max-w-[1600px] px-4 py-8 text-center sm:px-10">
+            <AutoLoadSentinel
+              enabled={catalogHasMore && !catalogAutoLoadPaused}
+              loading={catalogLoading}
+              onLoadMore={loadMore}
+              className="h-px w-full"
+              rootMargin="800px 0px"
+            />
+            {catalogLoading ? (
+              <p className="flex items-center justify-center gap-2 text-[11px] text-white/45">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading more titles automatically…
+              </p>
+            ) : catalogError && catalogAutoLoadPaused ? (
+              <button
+                type="button"
+                onClick={() => {
+                  catalogAutoLoadPausedRef.current = false;
+                  setCatalogAutoLoadPaused(false);
+                  setCatalogError(null);
+                  if (catalogHasMore) {
+                    void loadCatalogPage(catalogPage + 1, true, debouncedQuery);
+                  } else {
+                    void loadCatalogPage(1, false, debouncedQuery, INITIAL_CATALOG_PAGES);
+                  }
+                }}
+                className="rounded-xl border border-white/20 bg-white/5 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10"
+              >
+                Retry loading
+              </button>
+            ) : (
+              <p className="text-[11px] text-white/35">
+                {safeCatalog.length.toLocaleString()} age-eligible titles loaded · More titles load automatically as you scroll.
+              </p>
+            )}
           </div>
-          <p className="mt-2 text-[11px] text-white/35">
-            {safeCatalog.length.toLocaleString()} age-eligible titles shown · provider page {catalogPage} of {catalogTotalPages.toLocaleString()} · batches are fetched sequentially
-          </p>
-        </div>
-      )}
+        )}
 
       {/* Footer */}
       <footer className="mt-10 border-t border-white/5 px-4 py-8 text-center text-xs text-white/40 sm:px-8">

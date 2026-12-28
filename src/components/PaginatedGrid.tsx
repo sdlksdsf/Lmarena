@@ -1,5 +1,6 @@
 import React, { Fragment, useEffect, useState } from 'react';
 import type { MediaItem } from '../types';
+import { AutoLoadSentinel } from './AutoLoadSentinel';
 
 interface PaginatedGridProps {
   items: MediaItem[];
@@ -8,7 +9,7 @@ interface PaginatedGridProps {
   className?: string;
 }
 
-/** Keep large provider catalogs responsive by revealing cards in bounded batches. */
+/** Reveal loaded cards in bounded batches without requiring a button click. */
 export const PaginatedGrid: React.FC<PaginatedGridProps> = ({
   items,
   renderItem,
@@ -18,8 +19,10 @@ export const PaginatedGrid: React.FC<PaginatedGridProps> = ({
   const [visibleCount, setVisibleCount] = useState(pageSize);
 
   useEffect(() => {
-    setVisibleCount((current) => Math.max(pageSize, Math.min(current, items.length)));
-  }, [items.length, pageSize]);
+    setVisibleCount((current) =>
+      Math.min(items.length, Math.max(pageSize, current))
+    );
+  }, [items, pageSize]);
 
   const visible = items.slice(0, visibleCount);
   const remaining = Math.max(0, items.length - visibleCount);
@@ -30,18 +33,17 @@ export const PaginatedGrid: React.FC<PaginatedGridProps> = ({
         {visible.map((item) => <Fragment key={item.id}>{renderItem(item)}</Fragment>)}
       </div>
       {remaining > 0 && (
-        <div className="mt-6 text-center">
-          <button
-            type="button"
-            onClick={() => setVisibleCount((current) => current + pageSize)}
-            className="rounded-xl border border-white/20 bg-white/5 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-white/10"
-          >
-            Show {Math.min(pageSize, remaining)} more
-          </button>
-          <p className="mt-2 text-[11px] text-white/35">
-            {visible.length.toLocaleString()} of {items.length.toLocaleString()} loaded titles shown
-          </p>
-        </div>
+        <AutoLoadSentinel
+          key={visibleCount}
+          enabled
+          onLoadMore={() =>
+            setVisibleCount((current) =>
+              Math.min(items.length, current + pageSize)
+            )
+          }
+          className="h-px w-full"
+          rootMargin="800px 0px"
+        />
       )}
     </>
   );

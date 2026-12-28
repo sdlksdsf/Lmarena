@@ -3,6 +3,7 @@ import { Lock, Play, ShieldCheck } from 'lucide-react';
 import type { MediaItem } from '../types';
 import { PosterArt } from './PosterArt';
 import { PaginatedGrid } from './PaginatedGrid';
+import { AutoLoadSentinel } from './AutoLoadSentinel';
 import { ratingDisplayLabel } from '../utils/ratings';
 
 interface AdultHubProps {
@@ -109,31 +110,55 @@ export const AdultHub: React.FC<AdultHubProps> = ({
           <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-white/50">
             {loading
               ? 'Checking TMDB certifications and AniList 18+ flags before adding titles to this section.'
-              : 'TMDB list responses often omit certifications. Open a title to load its real rating, or load more pages to discover additional NC-17, TV-MA, and explicit 18+ movies and anime.'}
+              : 'TMDB list responses often omit certifications. Open a title to load its real rating. More metadata loads automatically as you scroll.'}
           </p>
-          {(hasMore || error) && onLoadMore && (
-            <button
-              type="button"
-              onClick={onLoadMore}
-              disabled={loading}
-              className="mt-5 rounded-xl border border-white/20 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50"
-            >
-              {loading ? 'Loading…' : error ? 'Retry Adult Metadata' : 'Load More Metadata'}
-            </button>
+          {onLoadMore && (hasMore || error) && (
+            <div className="mt-5">
+              <AutoLoadSentinel
+                enabled={hasMore && !error}
+                loading={loading}
+                onLoadMore={onLoadMore}
+                className="h-px w-full"
+              />
+              {error ? (
+                <button
+                  type="button"
+                  onClick={onLoadMore}
+                  className="rounded-xl border border-white/20 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/10"
+                >
+                  Retry Adult Metadata
+                </button>
+              ) : loading ? (
+                <p className="text-xs text-white/45">Loading more metadata automatically…</p>
+              ) : (
+                <p className="text-xs text-white/35">More titles load automatically as you scroll.</p>
+              )}
+            </div>
           )}
         </div>
       )}
 
       {items.length > 0 && (hasMore || error) && onLoadMore && (
         <div className="mt-8 text-center">
-          <button
-            type="button"
-            onClick={onLoadMore}
-            disabled={loading}
-            className="rounded-xl border border-white/20 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50"
-          >
-            {loading ? 'Loading metadata…' : error ? 'Retry Adult Metadata' : 'Load More Adult Metadata'}
-          </button>
+          <AutoLoadSentinel
+            enabled={hasMore && !error}
+            loading={loading}
+            onLoadMore={onLoadMore}
+            className="h-px w-full"
+          />
+          {error ? (
+            <button
+              type="button"
+              onClick={onLoadMore}
+              className="rounded-xl border border-white/20 px-5 py-2.5 text-xs font-bold text-white hover:bg-white/10"
+            >
+              Retry Adult Metadata
+            </button>
+          ) : loading ? (
+            <p className="text-xs text-white/45">Loading more metadata automatically…</p>
+          ) : (
+            <p className="text-xs text-white/35">More titles load automatically as you scroll.</p>
+          )}
         </div>
       )}
     </main>

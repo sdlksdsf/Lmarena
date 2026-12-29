@@ -1,0 +1,34 @@
+appId: app.aintflix.desktop
+productName: AintFlix
+directories:
+  output: release
+files:
+  - dist/**
+  - electron/**
+  - package.json
+  - "!**/node_modules/**"
+asar: true
+compression: maximum
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+win:
+  target:
+    - nsis
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+mac:
+  target:
+    - dmg
+  icon: build/icon.icns
+linux:
+  target:
+    - AppImage
+  category: AudioVideo
+publish:
+  provider: github
+  owner: sdlksdsf
+  repo: Lmarena

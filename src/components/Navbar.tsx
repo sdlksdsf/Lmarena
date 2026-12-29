@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Search, Settings, LogOut, X, Bell, Home, Film, Tv, Sparkles, Flame, Shield } from 'lucide-react';
+import { Search, Settings, LogOut, X, Bell, Home, Film, Tv, Sparkles, Flame, Shield, Download } from 'lucide-react';
 import type { UserAccount, UserSettings } from '../types';
 import { isAdultAge } from '../utils/recommendations';
 
-export type NavTab = 'home' | 'movies' | 'series' | 'anime' | 'adult' | 'top10' | 'history';
+export type NavTab = 'home' | 'movies' | 'series' | 'anime' | 'adult' | 'top10' | 'history' | 'download';
 
 interface NavbarProps {
   activeTab: NavTab;
@@ -24,6 +24,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ 
   { id: 'adult', label: '18+', icon: Shield },
   { id: 'top10', label: 'New & Popular', icon: Flame },
   { id: 'history', label: 'History', icon: Bell },
+  { id: 'download', label: 'Download', icon: Download },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -127,6 +128,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             <button
+              onClick={() => onSelectTab('download')}
+              className="text-white/75 transition hover:text-white md:hidden"
+              title="Download apps"
+              aria-label="Download apps"
+            >
+              <Download className="h-5 w-5" />
+            </button>
+
+            <button
               onClick={onOpenSettings}
               className="flex items-center gap-2 text-white hover:opacity-80 transition"
               title="Account & Settings"
@@ -160,7 +170,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Mobile Bottom Nav */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-white/10 bg-[#121212]/95 py-2 backdrop-blur-md md:hidden">
-        {visibleNavItems.filter(({ id }) => id !== 'top10').map(({ id, label, icon: Icon }) => {
+        {visibleNavItems.filter(({ id }) => id !== 'top10' && id !== 'download').map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           return (
             <button

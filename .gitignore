@@ -5,3 +5,18 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+release/
+*.apk
+*.aab
+*.ipa
+*.exe
+*.msi
+*.dmg
+*.AppImage
+
+# Native signing credentials must be supplied through protected environments.
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+keystore.properties

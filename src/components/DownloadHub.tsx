@@ -62,6 +62,7 @@ const hasTestNativeDownload = androidTestBuild || windowsTestBuild;
 export const DownloadHub: React.FC<DownloadHubProps> = ({ onBack }) => {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
+  const homeHref = window.location.protocol === 'file:' || Capacitor.isNativePlatform() ? '#' : '/';
   const pwaInstallAvailable =
     !Capacitor.isNativePlatform() &&
     window.location.protocol !== 'file:' &&
@@ -200,7 +201,7 @@ export const DownloadHub: React.FC<DownloadHubProps> = ({ onBack }) => {
       <header className="border-b border-white/10 bg-[#0b0b0f]/95">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
           <a
-            href="/"
+            href={homeHref}
             className="font-display text-2xl font-black tracking-tight text-[#e50914]"
             onClick={onBack ? (event) => { event.preventDefault(); onBack(); } : undefined}
           >
@@ -211,7 +212,7 @@ export const DownloadHub: React.FC<DownloadHubProps> = ({ onBack }) => {
               <ArrowLeft className="h-4 w-4" /> Back to app
             </button>
           ) : (
-            <a href="/" className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white/75 hover:bg-white/10">
+            <a href={homeHref} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white/75 hover:bg-white/10">
               <ArrowLeft className="h-4 w-4" /> Back to app
             </a>
           )}

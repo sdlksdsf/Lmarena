@@ -74,7 +74,7 @@ The repository now contains the source projects for three packaging paths:
 - **Windows, macOS, and Linux desktop:** Electron in `electron/main.cjs`, with electron-builder targets and configuration in `electron-builder.yml`.
 - **Installable web fallback:** `public/manifest.webmanifest`, `public/sw.js`, and the icons in `public/icons/`. The `/download` page links to native releases and provides browser installation instructions. A PWA does not replace a signed native app.
 
-**Current delivery status:** the native source projects and desktop packaging configuration are present, but this sandbox has not produced signed APK/AAB, iOS archive, or Windows installer artifacts. No store submission, store approval, real-device installation test, or live playback test is claimed. The Capacitor identifier `app.aintflix.mobile` is a placeholder and must be replaced with a reverse-DNS identifier controlled by the app owner before store submission. Update `capacitor.config.ts` and the corresponding Android `applicationId` and iOS `PRODUCT_BUNDLE_IDENTIFIER` together.
+**Current delivery status:** CI produces a debug-signed Android APK and an unsigned Windows NSIS installer as evaluation artifacts in the `native-test` prerelease. The iOS simulator build and unsigned archive attempt also run in CI. These are test artifacts, not signed production or store releases. No signed AAB/IPA, real-device installation test, store submission, store approval, or live device playback test is claimed. The Capacitor identifier `app.aintflix.mobile` is a placeholder and must be replaced with a reverse-DNS identifier controlled by the app owner before store submission. Update `capacitor.config.ts` and the corresponding Android `applicationId` and iOS `PRODUCT_BUNDLE_IDENTIFIER` together.
 
 ### Build the web and native source projects
 
@@ -120,6 +120,8 @@ Outputs are written to the ignored `release/` directory. Windows code signing re
 5. Check every link and perform an installation/playback smoke test before describing a download as ready.
 
 The download page deliberately says **signing / release pending** when no direct URL is configured. Its release links do not assert that an APK, IPA, or EXE exists.
+
+For an authorized maintainer, the **Native builds** workflow can be dispatched manually for a branch. After the Android and Windows jobs succeed, its publisher creates or updates the clearly labeled `native-test` prerelease with SHA-256 checksums. Ordinary pull-request runs never publish releases. This publisher does not create a signed production release or submit anything to a store.
 
 Official packaging references used for this implementation include the [Capacitor documentation](https://capacitorjs.com/docs), [Capacitor configuration](https://capacitorjs.com/docs/config), [electron-builder configuration](https://www.electron.build/docs/configuration), [electron-builder Windows targets](https://www.electron.build/docs/win/), and [MDN PWA installability guidance](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Shield, Lock, AlertTriangle, Eye, EyeOff, Sparkles, Check, Loader2 } from 'lucide-react';
+import { Shield, Lock, AlertTriangle, Eye, EyeOff, Sparkles, Check, Loader2, Download } from 'lucide-react';
 import type { UserAccount } from '../types';
 import {
   findAccountByEmail,
@@ -349,6 +349,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated, onOpenLegal
             Quick Demo Access (Alex Rivera · Age 24)
           </button>
         </form>
+
+        <a
+          href="#download"
+          className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] py-2.5 text-xs font-semibold text-white/70 transition hover:bg-white/10 hover:text-white"
+        >
+          <Download className="h-4 w-4" /> Download AintFlix apps
+        </a>
 
         <div className="mt-5 flex items-center justify-between text-[11px] text-white/45">
           <span>Attempts left: {attemptsLeft}/{MAX_LOGIN_ATTEMPTS}</span>

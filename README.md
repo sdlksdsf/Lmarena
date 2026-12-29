@@ -66,6 +66,63 @@ npm run build   # Type-check and production build into dist/
 
 Copy `.env.example` to `.env` and set `VITE_TMDB_API_KEY` for live TMDB metadata. AniList's public GraphQL endpoint does not require an API key for these read queries. The BingeAPI embed URL itself does not require an API key. General catalog requests exclude explicit metadata and perform bounded TMDB detail checks; only the dedicated adult browser opts into explicit metadata. Without a TMDB key, the disclosed offline demo fallback remains available.
 
+## Apps, downloads & release status
+
+The repository now contains the source projects for three packaging paths:
+
+- **Android and iOS:** Capacitor 8.7.2 projects in `android/` and `ios/`, configured by `capacitor.config.ts`. The web bundle is copied with `npx cap sync`; it is not a web-only substitute for the native projects.
+- **Windows, macOS, and Linux desktop:** Electron in `electron/main.cjs`, with electron-builder targets and configuration in `electron-builder.yml`.
+- **Installable web fallback:** `public/manifest.webmanifest`, `public/sw.js`, and the icons in `public/icons/`. The `/download` page links to native releases and provides browser installation instructions. A PWA does not replace a signed native app.
+
+**Current delivery status:** the native source projects and desktop packaging configuration are present, but this sandbox has not produced signed APK/AAB, iOS archive, or Windows installer artifacts. No store submission, store approval, real-device installation test, or live playback test is claimed. The Capacitor identifier `app.aintflix.mobile` is a placeholder and must be replaced with a reverse-DNS identifier controlled by the app owner before store submission. Update `capacitor.config.ts` and the corresponding Android `applicationId` and iOS `PRODUCT_BUNDLE_IDENTIFIER` together.
+
+### Build the web and native source projects
+
+Use a supported Node.js version (Capacitor CLI 8.7.2 requires Node 22 or newer):
+
+```bash
+npm ci
+npm run build
+npm run build:native       # build dist/ and synchronize Android + iOS assets
+# Or synchronize just one platform:
+npm run native:android
+npm run native:ios
+```
+
+Android requires JDK 21 and an Android SDK (the generated Capacitor project uses Java 21 compatibility). On a configured Android development machine:
+
+```bash
+cd android
+./gradlew assembleDebug    # debug-signed APK for testing, not a store release
+./gradlew assembleRelease  # release output; signing must be configured first
+```
+
+A Play Store release normally needs an owner-controlled release key and an AAB. For a protected local/CI signing setup, set `AINTFLIX_ANDROID_KEYSTORE` (absolute keystore path), `AINTFLIX_ANDROID_STORE_PASSWORD`, `AINTFLIX_ANDROID_KEY_ALIAS`, and `AINTFLIX_ANDROID_KEY_PASSWORD`; `android/app/build.gradle` opts into that signing config only when the keystore variable is present. Alternatively configure signing in Android Studio. Do not commit a keystore, key password, or signing credential. Test installation and playback on a real Android device before publishing.
+
+iOS requires macOS and Xcode. Open `ios/App/App.xcodeproj` in Xcode, resolve the Capacitor Swift packages, select a development team and an owner-controlled bundle identifier, then use Xcode's archive and App Store Connect distribution flow. An unsigned archive or simulator build is not evidence of TestFlight/App Store approval.
+
+Desktop packaging commands are:
+
+```bash
+npm run dist:win           # run on Windows for the NSIS installer
+npm run dist:linux         # run on Linux for the AppImage
+npm run dist:mac           # run on macOS for the DMG
+```
+
+Outputs are written to the ignored `release/` directory. Windows code signing requires an appropriate certificate and electron-builder signing environment; an unsigned NSIS installer is only a test artifact. macOS signing/notarization and Apple Developer distribution are separate steps.
+
+### Publish verified downloads
+
+1. Build and test the artifact on its target operating system and device.
+2. Sign it with the owner's credentials where required.
+3. Upload the verified artifact to a controlled host, such as a GitHub release, or provide the App Store Connect/TestFlight link for iOS.
+4. Set the corresponding public URL in `.env` (see `.env.example`) and rebuild/redeploy the site. Do not put signing keys in `VITE_` variables; browser environment values are visible to users.
+5. Check every link and perform an installation/playback smoke test before describing a download as ready.
+
+The download page deliberately says **signing / release pending** when no direct URL is configured. Its release links do not assert that an APK, IPA, or EXE exists.
+
+Official packaging references used for this implementation include the [Capacitor documentation](https://capacitorjs.com/docs), [Capacitor configuration](https://capacitorjs.com/docs/config), [electron-builder configuration](https://www.electron.build/docs/configuration), [electron-builder Windows targets](https://www.electron.build/docs/win/), and [MDN PWA installability guidance](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
+
 ## Security & legal
 
 - The existing demo auth uses browser-local password hashing, a local human-check delay, honeypot, and login lockout. The human-check is not a third-party CAPTCHA, and these are demo controls, not a substitute for server-side authentication.

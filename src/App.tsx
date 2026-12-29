@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { AlertTriangle, History, Loader2, Search, Sparkles } from 'lucide-react';
 import { ALL_GENRES, CATALOG } from './data/catalog';
 import { enrichTmdbItemsWithDetails, fetchTmdbCatalogPage } from './utils/tmdb';
@@ -35,6 +36,7 @@ import { AutoLoadSentinel } from './components/AutoLoadSentinel';
 import { PosterArt } from './components/PosterArt';
 import { AnimeHub } from './components/AnimeHub';
 import { AdultHub } from './components/AdultHub';
+import { DownloadHub } from './components/DownloadHub';
 import { AdultGateModal } from './components/AdultGateModal';
 import { DetailModal } from './components/DetailModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -43,6 +45,12 @@ import { LegalModal } from './components/LegalModal';
 // Load a bounded five-page batch immediately, then continue automatically as
 // the viewport approaches the end of the catalog. This avoids a sparse first page.
 const INITIAL_CATALOG_PAGES = 5;
+
+function tabFromLocation(): NavTab {
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const hash = window.location.hash;
+  return path === '/download' || hash === '#download' || hash === '#/download' ? 'download' : 'home';
+}
 
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
@@ -60,7 +68,7 @@ export default function App() {
     return u ? getWatchlist(u.id) : [];
   });
 
-  const [requestedTab, setActiveTab] = useState<NavTab>('home');
+  const [requestedTab, setActiveTab] = useState<NavTab>(() => tabFromLocation());
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -189,6 +197,16 @@ export default function App() {
     const timeout = window.setTimeout(() => setDebouncedQuery(searchQuery.trim()), 350);
     return () => window.clearTimeout(timeout);
   }, [searchQuery]);
+
+  useEffect(() => {
+    const syncTabWithLocation = () => setActiveTab(tabFromLocation());
+    window.addEventListener('popstate', syncTabWithLocation);
+    window.addEventListener('hashchange', syncTabWithLocation);
+    return () => {
+      window.removeEventListener('popstate', syncTabWithLocation);
+      window.removeEventListener('hashchange', syncTabWithLocation);
+    };
+  }, []);
 
   useEffect(() => {
     // React StrictMode replays mount effects in development. Keep the first
@@ -428,7 +446,22 @@ export default function App() {
   const handleSelectTab = (tab: NavTab) => {
     if (tab === 'adult' && !adultEligible) return;
     setAgeNotice(null);
+    setShowIntro(false);
     setActiveTab(tab);
+
+    const usesHashRouting = window.location.protocol === 'file:' || Capacitor.isNativePlatform();
+    const isDownloadLocation =
+      window.location.pathname.replace(/\/+$/, '') === '/download' ||
+      window.location.hash === '#download' ||
+      window.location.hash === '#/download';
+    if (tab === 'download') {
+      if (usesHashRouting) window.location.hash = 'download';
+      else window.history.pushState({}, '', '/download');
+    } else if (isDownloadLocation) {
+      if (usesHashRouting) window.location.hash = '';
+      else window.history.pushState({}, '', '/');
+    }
+
     if (tab === 'adult' && adultUnlocked && adultMetadataItems.length === 0 && !adultMetadataLoading) {
       void loadAdultMetadataPage(1, false);
     }
@@ -594,6 +627,10 @@ export default function App() {
   }, [safeCatalog, history]);
 
   const heroItem = safeCatalog.find((item) => item.featured) ?? safeCatalog[0] ?? null;
+
+  if (activeTab === 'download') {
+    return <DownloadHub onBack={() => handleSelectTab('home')} />;
+  }
 
   if (showIntro) {
     return (

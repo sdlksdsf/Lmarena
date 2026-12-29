@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AintFlix</string>
+    <string name="title_activity_main">AintFlix</string>
+    <string name="package_name">app.aintflix.mobile</string>
+    <string name="custom_url_scheme">app.aintflix.mobile</string>
+</resources>

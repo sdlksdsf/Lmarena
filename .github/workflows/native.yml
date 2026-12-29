@@ -1,0 +1,164 @@
+name: Native builds
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web production build
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install Android 36 platform
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run native:android
+      - name: Build debug APK
+        working-directory: android
+        run: bash ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aintflix-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows unsigned NSIS installer
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Build Windows installer without publishing
+        run: npx electron-builder --win --config electron-builder.yml --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aintflix-windows-installer
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS simulator build and unsigned archive attempt
+    runs-on: macos-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run native:ios
+      - name: Resolve iOS packages
+        working-directory: ios/App
+        run: xcodebuild -resolvePackageDependencies -project App.xcodeproj -scheme App -derivedDataPath "$RUNNER_TEMP/AintFlixDerivedData"
+      - name: Build iOS simulator app without signing
+        working-directory: ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/AintFlixDerivedData" build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Package simulator app
+        working-directory: ios/App
+        run: |
+          app_dir="$(find "$RUNNER_TEMP/AintFlixDerivedData" -type d -name App.app | head -n 1)"
+          test -n "$app_dir"
+          ditto -c -k --keepParent "$app_dir" AintFlix-ios-simulator.zip
+      - name: Attempt unsigned iOS archive
+        id: ios_archive
+        continue-on-error: true
+        working-directory: ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/AintFlixDerivedData" -archivePath "$RUNNER_TEMP/AintFlix.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Package unsigned archive when available
+        if: steps.ios_archive.outcome == 'success'
+        working-directory: ios/App
+        run: ditto -c -k --keepParent "$RUNNER_TEMP/AintFlix.xcarchive" AintFlix-ios-unsigned-archive.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aintflix-ios-test
+          path: |
+            ios/App/AintFlix-ios-simulator.zip
+            ios/App/AintFlix-ios-unsigned-archive.zip
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish-test:
+    name: Publish labeled native test prerelease
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: aintflix-android-debug
+          path: test-artifacts/android
+      - uses: actions/download-artifact@v8
+        with:
+          name: aintflix-windows-installer
+          path: test-artifacts/windows
+      - name: Assemble and publish test artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p release
+          cp test-artifacts/android/app-debug.apk release/AintFlix-android-debug.apk
+          windows_installer="$(find test-artifacts/windows -maxdepth 1 -name '*.exe' -print -quit)"
+          test -n "$windows_installer"
+          cp "$windows_installer" release/AintFlix-windows-unsigned.exe
+          sha256sum release/AintFlix-android-debug.apk release/AintFlix-windows-unsigned.exe > release/SHA256SUMS
+          if ! gh release view native-test --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create native-test release/AintFlix-android-debug.apk release/AintFlix-windows-unsigned.exe release/SHA256SUMS \
+              --repo "${{ github.repository }}" \
+              --title "Native test builds (unsigned)" \
+              --notes "Evaluation artifacts only: Android debug-signed APK and unsigned Windows NSIS installer. Not signed production or store releases. iOS signing and real-device validation remain required." \
+              --prerelease
+          else
+            gh release upload native-test release/AintFlix-android-debug.apk release/AintFlix-windows-unsigned.exe release/SHA256SUMS --repo "${{ github.repository }}" --clobber
+          fi

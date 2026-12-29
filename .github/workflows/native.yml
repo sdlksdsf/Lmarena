@@ -127,7 +127,8 @@ jobs:
 
   publish-test:
     name: Publish labeled native test prerelease
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Manual dispatch is required; ordinary pull-request runs never publish artifacts.
+    if: github.event_name == 'workflow_dispatch'
     needs: [android, windows]
     runs-on: ubuntu-latest
     permissions:
